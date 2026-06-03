@@ -1,0 +1,25 @@
+package vn.pvk.financialledgerdemo.domain.event;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+
+public record IncomeRecorded(
+        UUID eventId,
+        String aggregateId,
+        String aggregateType,
+        Long aggregateVersion,
+        Instant occurredAt,
+        String transactionId,
+        BigDecimal amount,
+        String description,
+        String category,
+        Instant transactionOccurredAt) implements Event {
+
+    public static final String EVENT_TYPE = "IncomeRecorded";
+
+    @Override
+    public String eventType() {
+        return EVENT_TYPE;
+    }
+}
