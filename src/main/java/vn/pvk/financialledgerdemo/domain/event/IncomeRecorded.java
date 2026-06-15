@@ -14,7 +14,7 @@ public record IncomeRecorded(
         BigDecimal amount,
         String description,
         String category,
-        Instant transactionOccurredAt) implements Event {
+        Instant transactionOccurredAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "IncomeRecorded";
 

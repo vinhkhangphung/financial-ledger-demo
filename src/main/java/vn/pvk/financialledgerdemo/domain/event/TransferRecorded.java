@@ -15,7 +15,7 @@ public record TransferRecorded(
         String toAccountId,
         BigDecimal amount,
         String description,
-        Instant transactionOccurredAt) implements Event {
+        Instant transactionOccurredAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "TransferRecorded";
 

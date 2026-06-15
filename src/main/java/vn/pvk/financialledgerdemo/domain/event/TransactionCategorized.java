@@ -11,7 +11,7 @@ public record TransactionCategorized(
         Instant occurredAt,
         String transactionId,
         String category,
-        Instant changedAt) implements Event {
+        Instant changedAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "TransactionCategorized";
 

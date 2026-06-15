@@ -9,7 +9,7 @@ public record AccountArchived(
         String aggregateType,
         Long aggregateVersion,
         Instant occurredAt,
-        Instant archivedAt) implements Event {
+        Instant archivedAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "AccountArchived";
 

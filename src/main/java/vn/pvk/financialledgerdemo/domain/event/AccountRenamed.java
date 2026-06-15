@@ -10,7 +10,7 @@ public record AccountRenamed(
         Long aggregateVersion,
         Instant occurredAt,
         String newName,
-        Instant changedAt) implements Event {
+        Instant changedAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "AccountRenamed";
 

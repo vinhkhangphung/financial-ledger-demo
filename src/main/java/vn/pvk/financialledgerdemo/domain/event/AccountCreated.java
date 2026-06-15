@@ -11,7 +11,7 @@ public record AccountCreated(
         Instant occurredAt,
         String name,
         String accountType,
-        String currency) implements Event {
+        String currency, Long version) implements Event {
 
     public static final String EVENT_TYPE = "AccountCreated";
 

@@ -12,7 +12,7 @@ public record TransactionCorrected(
         String originalTransactionId,
         String correctionTransactionId,
         String correctedFields,
-        Instant correctedAt) implements Event {
+        Instant correctedAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "TransactionCorrected";
 

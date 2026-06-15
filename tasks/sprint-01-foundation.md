@@ -77,64 +77,66 @@ Create all immutable value objects and event records in the domain layer. Use Ja
 
 Build the `AccountAggregate` class — the central domain object that enforces business rules and emits events. The aggregate reconstructs its in-memory state from historical events and generates new events in response to commands. It never stores state directly; state exists only after rehydration.
 
-**Steps:**
+### Architecture
 
-1. In `domain/aggregate/`, create `AccountAggregate`. Internal state fields after rehydration:
-   - `AccountId accountId`
-   - `String name`
-   - `String accountType`
-   - `String currency`
-   - `boolean archived`
-   - `Long version` (current event stream version)
-   - `BigDecimal balance` (derived)
-   - `Map<TransactionId, TransactionRecord> transactions` (in-memory ledger of all transactions)
+The aggregate extends `BaseAggregate`, which provides:
+- **Rehydration** — `rehydrate(List<Event>)` replays events in order through registered handlers, setting the aggregate version from stored event versions.
+- **Command handling** — `applyAndCollect(Event)` dispatches events to handlers, increments the internal version, and collects uncommitted events. Callers retrieve uncommitted events via `getUncommittedEvents()` and clear them with `markEventsCommitted()`.
+- **Event dispatch** — uses `EventHandlerRegistry` with typed handler registration. Each aggregate subclass implements `registerHandlers(Registry)` to wire event types to handler methods.
 
-2. Create `TransactionRecord` as a static inner class or separate class in the aggregate package:
-   - `TransactionId transactionId`
-   - `String type` (INCOME, EXPENSE, TRANSFER_IN, TRANSFER_OUT)
-   - `BigDecimal amount`
-   - `String description`
-   - `Category category`
-   - `Instant occurredAt`
-   - `String status` (ACTIVE, REVERSED, CORRECTED)
-   - `TransactionId correctionOf` (nullable)
+`AccountAggregate` is `final class` extending `BaseAggregate`. It registers handlers for all 8 event types.
 
-3. **Rehydration method** — `static AccountAggregate rehydrate(List<Event> events)`:
-   - Create a new empty aggregate
-   - For each event (sorted by `aggregateVersion`), call `apply(event)` on it
-   - Return the aggregate
-   - The aggregate's `version` field should match the highest event version after replay
+### Rehydration mechanics
 
-4. **`apply(Event event)` method** — updates internal state based on event type. Use pattern matching `switch` (Java 21). For each event:
-   - `AccountCreated` → set accountId, name, accountType, currency, balance = 0
-   - `AccountRenamed` → update `name`
-   - `AccountArchived` → set `archived = true`
-   - `IncomeRecorded` → add to balance, add a `TransactionRecord` to transactions
-   - `ExpenseRecorded` → subtract from balance, add a `TransactionRecord`
-   - `TransferRecorded` → if this account is `fromAccountId`: subtract, add TRANSFER_OUT record. If `toAccountId`: add, add TRANSFER_IN record
-   - `TransactionCorrected` → mark the original transaction's status as CORRECTED, add a new corrected record
-   - `TransactionCategorized` → update the category on the referenced transaction
+`BaseAggregate.mutate(Event)` dispatches to the registered handler and sets `this.version = event.version()`. The aggregate version tracks the highest stored event version. During rehydration:
+- `AccountCreated` → sets `accountId` (from `event.aggregateId()` — **never regenerated**), `name`, `accountType`, `currency`, initializes `balance = 0`, `archived = false`, `transactions = new LinkedHashMap<>()`
+- `AccountRenamed` → updates `name`
+- `AccountArchived` → sets `archived = true`
+- `IncomeRecorded` → `balance += amount`, adds `INCOME` `TransactionRecord`
+- `ExpenseRecorded` → `balance -= amount`, adds `EXPENSE` `TransactionRecord`
+- `TransferRecorded` → if source: `balance -= amount` + `TRANSFER_OUT` record; if destination: `balance += amount` + `TRANSFER_IN` record
+- `TransactionCategorized` → updates `Category` on existing `TransactionRecord`
+- `TransactionCorrected` → marks original as `CORRECTED`, adds `CORRECTION` record with `correctionOf` link
 
-5. **Command handling methods** — each returns `List<Event>` (the newly generated events):
+### Command handling
 
-   - `handle(CreateAccount command)` → validate name not blank, then return a single `AccountCreated` event
-   - `handle(RecordIncome command)` → validate account not archived, amount > 0, category valid; return `IncomeRecorded` event
-   - `handle(RecordExpense command)` → same validations; optionally enforce "expense cannot exceed balance for non-credit accounts"
-   - `handle(TransferMoney command)` → validate account not archived, source and destination differ, amount > 0; return one `TransferRecorded` event
-   - `handle(CorrectTransaction command)` → validate original transaction exists, return `TransactionCorrected` event
-   - `handle(CategorizeTransaction command)` → validate transaction exists in this account, return `TransactionCategorized` event
-   - `handle(RenameAccount command)` → validate not archived, name not blank, return `AccountRenamed`
-   - `handle(ArchiveAccount command)` → validate not already archived, return `AccountArchived`
+Commands are methods on `AccountAggregate` returning `void`. Events are collected in `uncommittedEvents`. The factory method creates a fresh aggregate; subsequent commands operate on an existing (rehydrated) aggregate.
 
-6. Create command classes in `domain/command/` (plain records, one per command above).
+| Command | Event produced | Key validations |
+|---|---|---|
+| `createAccount(id, name, type, currency)` | `AccountCreated` | name not blank, type ∈ {CASH, BANK, CREDIT}, currency not blank |
+| `renameAccount(newName)` | `AccountRenamed` | not archived, name not blank, different from current |
+| `archiveAccount()` | `AccountArchived` | not already archived |
+| `recordIncome(txId, amount, desc, cat, at)` | `IncomeRecorded` | not archived, amount > 0, desc/cat not blank, txId unique |
+| `recordExpense(txId, amount, desc, cat, at)` | `ExpenseRecorded` | same + balance ≥ amount (except CREDIT accounts) |
+| `recordTransfer(txId, toAccount, amount, desc, at)` | `TransferRecorded` | not archived, amount > 0, desc not blank, txId unique, source ≠ dest, balance ≥ amount (non-credit) |
+| `categorizeTransaction(txId, category)` | `TransactionCategorized` | not archived, tx exists, category differs from current |
+| `correctTransaction(origTxId, corrTxId, fields)` | `TransactionCorrected` | not archived, original tx exists and not already corrected, correction txId unique |
+
+### Account ID strategy
+
+The account ID is **not generated by the aggregate**. It is provided externally (by `EventStore`) and passed to `createAccount`. During rehydration, the `AccountCreated` event's `aggregateId()` is used — this ensures the ID is preserved across rehydration cycles and never regenerated.
+
+### Business invariants
+
+1. An account cannot be created twice — `onAccountCreated` throws if `accountId` is already set
+2. Archived accounts reject all mutating commands (rename, income, expense, transfer, categorize, correct)
+3. Expense and transfer from non-credit accounts cannot exceed current balance
+4. Credit accounts allow negative balance (overdraft)
+5. Transaction IDs must be unique per account
+6. Transfer source and destination must differ
+7. A transaction can only be corrected once
+8. Correction transaction IDs must not collide with existing transactions
 
 ### Acceptance criteria
 
-1. **No Spring dependency** — the aggregate has zero Spring annotations
-2. Unit-testable in isolation: create an aggregate from events, verify balance and state
-3. Rehydration test: create 3 events (AccountCreated, IncomeRecorded, ExpenseRecorded), rehydrate, assert balance = income - expense
-4. Command validation: calling `handle(RecordExpense)` on an archived account throws or returns empty events
-5. Transfer: `handle(TransferMoney)` on a non-archived account returns a `TransferRecorded` event with correct fields
+1. No Spring dependency — the aggregate has zero Spring annotations ✓
+2. Unit-testable in isolation: create an aggregate from events, verify balance and state ✓
+3. Rehydration test: create 3 events (AccountCreated, IncomeRecorded, ExpenseRecorded), rehydrate, assert balance = income - expense ✓
+4. Command validation: calling `recordExpense` on an archived account throws ✓
+5. Transfer: `recordTransfer` on a non-archived account returns a `TransferRecorded` event with correct fields ✓
+6. Account ID is preserved from event store — rehydrated aggregate has the same `accountId` as the `AccountCreated` event's `aggregateId` ✓
+7. Version tracking: version starts at 1 after `createAccount` and increments with each command ✓
 
 ---
 

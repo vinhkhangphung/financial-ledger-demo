@@ -10,4 +10,5 @@ public interface Event {
     Long aggregateVersion();
     String eventType();
     Instant occurredAt();
+    Long version();
 }
