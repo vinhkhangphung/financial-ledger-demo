@@ -1,0 +1,396 @@
+package vn.pvk.financialledgerdemo.application.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import vn.pvk.financialledgerdemo.application.command.CreateAccountCommand;
+import vn.pvk.financialledgerdemo.application.command.RecordBalanceChangeCommand;
+import vn.pvk.financialledgerdemo.application.dto.AccountSummary;
+import vn.pvk.financialledgerdemo.application.dto.TransactionItem;
+import vn.pvk.financialledgerdemo.domain.aggregate.AccountAggregate;
+import vn.pvk.financialledgerdemo.domain.aggregate.TransactionRecord;
+import vn.pvk.financialledgerdemo.domain.event.AccountCreated;
+import vn.pvk.financialledgerdemo.domain.event.Event;
+import vn.pvk.financialledgerdemo.domain.event.ExpenseRecorded;
+import vn.pvk.financialledgerdemo.domain.event.IncomeRecorded;
+import vn.pvk.financialledgerdemo.domain.valueobject.AccountId;
+import vn.pvk.financialledgerdemo.domain.valueobject.AccountType;
+import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
+import vn.pvk.financialledgerdemo.infrastructure.eventstore.OptimisticConcurrencyException;
+import vn.pvk.financialledgerdemo.infrastructure.projection.ProjectionUpdater;
+import vn.pvk.financialledgerdemo.infrastructure.repository.eventstore.EventStore;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("AccountServiceImpl")
+class AccountServiceImplTest {
+
+    private static final String AGGREGATE_ID_1 = "550e8400-e29b-41d4-a716-446655440001";
+    private static final String AGGREGATE_ID_2 = "550e8400-e29b-41d4-a716-446655440002";
+    private static final String CURRENCY = "VND";
+
+    @Mock
+    EventStore eventStore;
+
+    @Mock
+    ProjectionUpdater projectionUpdater;
+
+    @InjectMocks
+    AccountServiceImpl accountService;
+
+    @Nested
+    @DisplayName("getAccount")
+    class GetAccount {
+
+        @Test
+        @DisplayName("loads stream and returns rehydrated aggregate with correct state")
+        void returnsRehydratedAggregate() {
+            AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created));
+
+            AccountAggregate aggregate = accountService.getAccount(AGGREGATE_ID_1);
+
+            assertEquals(new AccountId(AGGREGATE_ID_1), aggregate.getAccountId());
+            assertEquals("Checking", aggregate.getName());
+            assertEquals(AccountType.BANK, aggregate.getAccountType());
+            assertEquals(CURRENCY, aggregate.getCurrency());
+            assertEquals(BigDecimal.ZERO, aggregate.getBalance());
+            assertFalse(aggregate.isArchived());
+            assertEquals(1L, aggregate.getVersion());
+        }
+
+        @Test
+        @DisplayName("returns empty aggregate when no events exist for stream")
+        void returnsEmptyAggregateForEmptyStream() {
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of());
+
+            AccountAggregate aggregate = accountService.getAccount(AGGREGATE_ID_1);
+
+            assertEquals(0L, aggregate.getVersion());
+        }
+    }
+
+    @Nested
+    @DisplayName("handle(CreateAccountCommand)")
+    class HandleCreateAccount {
+
+        @Test
+        @DisplayName("creates account aggregate, appends events with null expectedVersion, updates projection")
+        void createsAccountSuccessfully() {
+            CreateAccountCommand command = new CreateAccountCommand("Savings", "BANK", CURRENCY);
+
+            ArgumentCaptor<List<Event>> eventsCaptor = ArgumentCaptor.forClass(List.class);
+
+            accountService.handle(command);
+
+            verify(eventStore).append(any(String.class), isNull(), eventsCaptor.capture());
+            List<Event> capturedEvents = eventsCaptor.getValue();
+            assertEquals(1, capturedEvents.size());
+            assertInstanceOf(AccountCreated.class, capturedEvents.getFirst());
+            AccountCreated event = (AccountCreated) capturedEvents.getFirst();
+            assertEquals("Savings", event.name());
+            assertEquals("BANK", event.accountType());
+            assertEquals(CURRENCY, event.currency());
+
+            verify(projectionUpdater).onEvent(event);
+        }
+
+        @Test
+        @DisplayName("generates unique aggregate ID for each account")
+        void generatesUniqueAggregateId() {
+            CreateAccountCommand command = new CreateAccountCommand("AccountA", "CASH", "USD");
+
+            ArgumentCaptor<String> idCaptor = ArgumentCaptor.forClass(String.class);
+
+            accountService.handle(command);
+
+            verify(eventStore).append(idCaptor.capture(), isNull(), anyList());
+            String aggregateId = idCaptor.getValue();
+            assertNotNull(aggregateId);
+            assertFalse(aggregateId.isBlank());
+        }
+
+        @Test
+        @DisplayName("calls projection updater once for the single AccountCreated event")
+        void callsProjectionUpdater() {
+            CreateAccountCommand command = new CreateAccountCommand("Checking", "BANK", CURRENCY);
+
+            accountService.handle(command);
+
+            verify(projectionUpdater, times(1)).onEvent(any(Event.class));
+        }
+
+        @Test
+        @DisplayName("propagates validation error when name is blank")
+        void propagatesValidationError() {
+            CreateAccountCommand command = new CreateAccountCommand("  ", "BANK", CURRENCY);
+
+            assertThrows(IllegalArgumentException.class, () -> accountService.handle(command));
+            verify(eventStore, never()).append(any(), any(), anyList());
+            verify(projectionUpdater, never()).onEvent(any());
+        }
+
+        @Test
+        @DisplayName("propagates validation error when account type is invalid")
+        void rejectsInvalidAccountType() {
+            CreateAccountCommand command = new CreateAccountCommand("Name", "INVALID", CURRENCY);
+
+            assertThrows(IllegalArgumentException.class, () -> accountService.handle(command));
+        }
+    }
+
+    @Nested
+    @DisplayName("handle(RecordBalanceChangeCommand)")
+    class HandleRecordBalanceChange {
+
+        private AccountCreated createdEvent;
+
+        @BeforeEach
+        void setUp() {
+            createdEvent = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
+        }
+
+        @Test
+        @DisplayName("positive amount routes to recordIncome and produces IncomeRecorded event")
+        void positiveAmountRecordsIncome() {
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+
+            RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
+                    AGGREGATE_ID_1, new BigDecimal("500.00"), "Salary", "SALARY", Instant.now());
+
+            ArgumentCaptor<List<Event>> eventsCaptor = ArgumentCaptor.forClass(List.class);
+
+            accountService.handle(command);
+
+            verify(eventStore).append(eq(AGGREGATE_ID_1), eq(1L), eventsCaptor.capture());
+            List<Event> events = eventsCaptor.getValue();
+            assertEquals(1, events.size());
+            assertInstanceOf(IncomeRecorded.class, events.getFirst());
+            IncomeRecorded incomeEvent = (IncomeRecorded) events.getFirst();
+            assertEquals(new BigDecimal("500.00"), incomeEvent.amount());
+            assertEquals("Salary", incomeEvent.description());
+            assertEquals("SALARY", incomeEvent.category());
+
+            verify(projectionUpdater).onEvent(incomeEvent);
+        }
+
+        @Test
+        @DisplayName("negative amount routes to recordExpense and produces ExpenseRecorded event")
+        void negativeAmountRecordsExpense() {
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "500.00", "Deposit", "OTHER", Instant.now());
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent, income));
+
+            RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
+                    AGGREGATE_ID_1, new BigDecimal("-200.00"), "Food", "FOOD", Instant.now());
+
+            ArgumentCaptor<List<Event>> eventsCaptor = ArgumentCaptor.forClass(List.class);
+
+            accountService.handle(command);
+
+            verify(eventStore).append(eq(AGGREGATE_ID_1), eq(2L), eventsCaptor.capture());
+            List<Event> events = eventsCaptor.getValue();
+            assertEquals(1, events.size());
+            assertInstanceOf(ExpenseRecorded.class, events.getFirst());
+            ExpenseRecorded expenseEvent = (ExpenseRecorded) events.getFirst();
+            assertEquals(new BigDecimal("200.00"), expenseEvent.amount());
+            assertEquals("Food", expenseEvent.description());
+            assertEquals("FOOD", expenseEvent.category());
+
+            verify(projectionUpdater).onEvent(expenseEvent);
+        }
+
+        @Test
+        @DisplayName("zero amount throws IllegalArgumentException")
+        void zeroAmountThrowsException() {
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+
+            RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
+                    AGGREGATE_ID_1, BigDecimal.ZERO, "Desc", "FOOD", Instant.now());
+
+            assertThrows(IllegalArgumentException.class, () -> accountService.handle(command));
+            verify(eventStore, never()).append(any(), any(), anyList());
+        }
+
+        @Test
+        @DisplayName("passes expectedVersion based on aggregate version after rehydration")
+        void passesCorrectExpectedVersion() {
+            AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created));
+
+            RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
+                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", Instant.now());
+
+            accountService.handle(command);
+
+            verify(eventStore).append(eq(AGGREGATE_ID_1), eq(1L), anyList());
+        }
+
+        @Test
+        @DisplayName("propagates insufficient balance exception from aggregate")
+        void propagatesInsufficientBalanceError() {
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+
+            RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
+                    AGGREGATE_ID_1, new BigDecimal("-500.00"), "Rent", "RENT", Instant.now());
+
+            assertThrows(IllegalStateException.class, () -> accountService.handle(command));
+            verify(eventStore, never()).append(any(), any(), anyList());
+            verify(projectionUpdater, never()).onEvent(any());
+        }
+
+        @Test
+        @DisplayName("propagates OptimisticConcurrencyException from event store")
+        void propagatesOptimisticConcurrencyException() {
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+            doThrow(new OptimisticConcurrencyException("Version mismatch"))
+                    .when(eventStore).append(eq(AGGREGATE_ID_1), eq(1L), anyList());
+
+            RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
+                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", Instant.now());
+
+            assertThrows(OptimisticConcurrencyException.class, () -> accountService.handle(command));
+        }
+
+        @Test
+        @DisplayName("propagates archived account error from aggregate")
+        void propagatesArchivedAccountError() {
+            AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "200.00", "Bonus", "SALARY", Instant.now());
+            vn.pvk.financialledgerdemo.domain.event.AccountArchived archived =
+                    accountArchived(AGGREGATE_ID_1, Instant.now());
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created, income, archived));
+
+            RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
+                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", Instant.now());
+
+            assertThrows(IllegalStateException.class, () -> accountService.handle(command));
+        }
+    }
+
+    @Nested
+    @DisplayName("getAllAccounts")
+    class GetAllAccounts {
+
+        @Test
+        @DisplayName("returns empty list when no events exist")
+        void returnsEmptyListWhenNoEvents() {
+            when(eventStore.loadAll()).thenReturn(List.of());
+
+            List<AccountAggregate> accounts = accountService.getAllAccounts();
+
+            assertTrue(accounts.isEmpty());
+        }
+
+        @Test
+        @DisplayName("returns all rehydrated aggregates for distinct aggregate IDs")
+        void returnsAllDistinctAggregates() {
+            AccountCreated event1 = accountCreated(AGGREGATE_ID_1, "Account1", "BANK", CURRENCY);
+            AccountCreated event2 = accountCreated(AGGREGATE_ID_2, "Account2", "CASH", "USD");
+            when(eventStore.loadAll()).thenReturn(List.of(event1, event2));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(event1));
+            when(eventStore.loadStream(AGGREGATE_ID_2)).thenReturn(List.of(event2));
+
+            List<AccountAggregate> accounts = accountService.getAllAccounts();
+
+            assertEquals(2, accounts.size());
+            assertEquals("Account1", accounts.get(0).getName());
+            assertEquals("Account2", accounts.get(1).getName());
+        }
+
+        @Test
+        @DisplayName("deduplicates aggregate IDs from multiple events in same stream")
+        void deduplicatesAggregateIds() {
+            AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "100.00", "Bonus", "SALARY", Instant.now());
+            when(eventStore.loadAll()).thenReturn(List.of(created, income));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created, income));
+
+            List<AccountAggregate> accounts = accountService.getAllAccounts();
+
+            assertEquals(1, accounts.size());
+        }
+    }
+
+    @Nested
+    @DisplayName("DTO mappings")
+    class DtoMappings {
+
+        @Test
+        @DisplayName("AccountSummary.from maps all fields correctly")
+        void accountSummaryFromAggregate() {
+            AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created));
+
+            AccountAggregate aggregate = accountService.getAccount(AGGREGATE_ID_1);
+            AccountSummary summary = AccountSummary.from(aggregate);
+
+            assertEquals(AGGREGATE_ID_1, summary.id());
+            assertEquals("Checking", summary.name());
+            assertEquals("BANK", summary.type());
+            assertEquals(CURRENCY, summary.currency());
+            assertEquals(BigDecimal.ZERO, summary.balance());
+            assertEquals(0, summary.transactionCount());
+            assertFalse(summary.archived());
+        }
+
+        @Test
+        @DisplayName("TransactionItem.from maps all fields correctly")
+        void transactionItemFromTransactionRecord() {
+            TransactionId txId = new TransactionId("tx-001");
+            TransactionRecord record = new TransactionRecord(
+                    txId, "INCOME", new BigDecimal("500.00"), "Salary",
+                    new vn.pvk.financialledgerdemo.domain.valueobject.Category("SALARY"),
+                    Instant.parse("2025-01-15T10:00:00Z"), "ACTIVE", null);
+
+            TransactionItem item = TransactionItem.from(record);
+
+            assertEquals("tx-001", item.id());
+            assertEquals("INCOME", item.type());
+            assertEquals(new BigDecimal("500.00"), item.amount());
+            assertEquals("Salary", item.description());
+            assertEquals("SALARY", item.category());
+            assertEquals(Instant.parse("2025-01-15T10:00:00Z"), item.occurredAt());
+            assertEquals("ACTIVE", item.status());
+        }
+    }
+
+    // ─── test helpers ──────────────────────────────────────────────────
+
+    private static AccountCreated accountCreated(String aggregateId, String name, String type, String currency) {
+        return new AccountCreated(UUID.randomUUID(), aggregateId, "ACCOUNT", null, Instant.now(), name, type, currency, 1L);
+    }
+
+    private static IncomeRecorded incomeRecorded(String aggregateId, String txId, String amount, String desc, String cat, Instant txAt) {
+        return new IncomeRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", null, Instant.now(), txId, new BigDecimal(amount), desc, cat, txAt, 2L);
+    }
+
+    private static vn.pvk.financialledgerdemo.domain.event.AccountArchived accountArchived(String aggregateId, Instant archivedAt) {
+        return new vn.pvk.financialledgerdemo.domain.event.AccountArchived(UUID.randomUUID(), aggregateId, "ACCOUNT", null, Instant.now(), archivedAt, 3L);
+    }
+}

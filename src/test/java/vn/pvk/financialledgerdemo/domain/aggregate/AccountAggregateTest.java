@@ -6,13 +6,13 @@ import org.junit.jupiter.api.Test;
 import vn.pvk.financialledgerdemo.domain.event.AccountArchived;
 import vn.pvk.financialledgerdemo.domain.event.AccountCreated;
 import vn.pvk.financialledgerdemo.domain.event.AccountRenamed;
-import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.event.ExpenseRecorded;
 import vn.pvk.financialledgerdemo.domain.event.IncomeRecorded;
 import vn.pvk.financialledgerdemo.domain.event.TransactionCategorized;
 import vn.pvk.financialledgerdemo.domain.event.TransactionCorrected;
 import vn.pvk.financialledgerdemo.domain.event.TransferRecorded;
 import vn.pvk.financialledgerdemo.domain.valueobject.AccountId;
+import vn.pvk.financialledgerdemo.domain.valueobject.AccountType;
 import vn.pvk.financialledgerdemo.domain.valueobject.Category;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
 
@@ -33,16 +33,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AccountAggregateTest {
 
     private static final String AGGREGATE_ID = "550e8400-e29b-41d4-a716-446655440000";
-    private static final String ACCOUNT_TYPE_CASH = "CASH";
-    private static final String ACCOUNT_TYPE_BANK = "BANK";
-    private static final String ACCOUNT_TYPE_CREDIT = "CREDIT";
     private static final String CURRENCY_VND = "VND";
     private static final String TX_1 = "tx-001";
     private static final String TX_2 = "tx-002";
     private static final String TX_3 = "tx-003";
     private static final String TX_4 = "tx-004";
-
-    // ─── factory / creation ───────────────────────────────────────────
 
     @Nested
     @DisplayName("createAccount")
@@ -51,12 +46,12 @@ class AccountAggregateTest {
         @Test
         @DisplayName("creates aggregate with event applied and correct state")
         void createsAggregateWithCorrectState() {
-            AccountAggregate aggregate = AccountAggregate.createAccount(
-                    AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND);
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            aggregate.createAccount(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
 
             assertEquals(new AccountId(AGGREGATE_ID), aggregate.getAccountId());
             assertEquals("Checking", aggregate.getName());
-            assertEquals(ACCOUNT_TYPE_BANK, aggregate.getAccountType());
+            assertEquals(AccountType.BANK, aggregate.getAccountType());
             assertEquals(CURRENCY_VND, aggregate.getCurrency());
             assertEquals(BigDecimal.ZERO, aggregate.getBalance());
             assertFalse(aggregate.isArchived());
@@ -65,59 +60,77 @@ class AccountAggregateTest {
         }
 
         @Test
-        @DisplayName("produces single AccountCreated event in uncommitted list")
+        @DisplayName("returns AccountCreated event with correct fields")
         void producesAccountCreatedEvent() {
-            AccountAggregate aggregate = AccountAggregate.createAccount(
-                    AGGREGATE_ID, "Savings", ACCOUNT_TYPE_BANK, "USD");
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            AccountCreated event = aggregate.createAccount(
+                    AGGREGATE_ID, "Savings", "BANK", "USD");
 
-            List<Event> events = aggregate.getUncommittedEvents();
-            assertEquals(1, events.size());
-            assertInstanceOf(AccountCreated.class, events.getFirst());
-            AccountCreated event = (AccountCreated) events.getFirst();
+            assertInstanceOf(AccountCreated.class, event);
             assertEquals(AGGREGATE_ID, event.aggregateId());
             assertEquals("Savings", event.name());
-            assertEquals(ACCOUNT_TYPE_BANK, event.accountType());
+            assertEquals("BANK", event.accountType());
             assertEquals("USD", event.currency());
         }
 
         @Test
         @DisplayName("rejects blank name")
         void rejectsBlankName() {
+            AccountAggregate aggregate = AccountAggregate.forCreation();
             assertThrows(IllegalArgumentException.class, () ->
-                    AccountAggregate.createAccount(AGGREGATE_ID, "  ", ACCOUNT_TYPE_BANK, CURRENCY_VND));
+                    aggregate.createAccount(AGGREGATE_ID, "  ", "BANK", CURRENCY_VND));
         }
 
         @Test
         @DisplayName("rejects null name")
         void rejectsNullName() {
+            AccountAggregate aggregate = AccountAggregate.forCreation();
             assertThrows(IllegalArgumentException.class, () ->
-                    AccountAggregate.createAccount(AGGREGATE_ID, null, ACCOUNT_TYPE_BANK, CURRENCY_VND));
+                    aggregate.createAccount(AGGREGATE_ID, null, "BANK", CURRENCY_VND));
         }
 
         @Test
         @DisplayName("rejects invalid account type")
         void rejectsInvalidAccountType() {
+            AccountAggregate aggregate = AccountAggregate.forCreation();
             assertThrows(IllegalArgumentException.class, () ->
-                    AccountAggregate.createAccount(AGGREGATE_ID, "Checking", "INVALID", CURRENCY_VND));
+                    aggregate.createAccount(AGGREGATE_ID, "Checking", "INVALID", CURRENCY_VND));
         }
 
         @Test
         @DisplayName("rejects blank currency")
         void rejectsBlankCurrency() {
+            AccountAggregate aggregate = AccountAggregate.forCreation();
             assertThrows(IllegalArgumentException.class, () ->
-                    AccountAggregate.createAccount(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, "  "));
+                    aggregate.createAccount(AGGREGATE_ID, "Checking", "BANK", "  "));
         }
 
         @Test
         @DisplayName("accepts all valid account types")
         void acceptsAllValidAccountTypes() {
-            assertDoesNotThrow(() -> AccountAggregate.createAccount(AGGREGATE_ID, "A", ACCOUNT_TYPE_CASH, "USD"));
-            assertDoesNotThrow(() -> AccountAggregate.createAccount(AGGREGATE_ID, "B", ACCOUNT_TYPE_BANK, "USD"));
-            assertDoesNotThrow(() -> AccountAggregate.createAccount(AGGREGATE_ID, "C", ACCOUNT_TYPE_CREDIT, "USD"));
+            assertDoesNotThrow(() -> {
+                AccountAggregate a = AccountAggregate.forCreation();
+                a.createAccount(AGGREGATE_ID, "A", "CASH", "USD");
+            });
+            assertDoesNotThrow(() -> {
+                AccountAggregate a = AccountAggregate.forCreation();
+                a.createAccount(AGGREGATE_ID, "B", "BANK", "USD");
+            });
+            assertDoesNotThrow(() -> {
+                AccountAggregate a = AccountAggregate.forCreation();
+                a.createAccount(AGGREGATE_ID, "C", "CREDIT", "USD");
+            });
+        }
+
+        @Test
+        @DisplayName("rejects creating account twice on same aggregate")
+        void rejectsDoubleCreate() {
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            aggregate.createAccount(AGGREGATE_ID, "First", "BANK", "USD");
+            assertThrows(IllegalStateException.class, () ->
+                    aggregate.createAccount(AGGREGATE_ID, "Second", "CASH", "USD"));
         }
     }
-
-    // ─── rehydration ──────────────────────────────────────────────────
 
     @Nested
     @DisplayName("rehydration")
@@ -126,7 +139,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates accountId from AccountCreated event — does not regenerate")
         void accountIdComesFromEventStoreNotRegenerated() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Test", ACCOUNT_TYPE_BANK, "USD", 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Test", "BANK", "USD", 1L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(List.of(created));
 
@@ -138,22 +151,22 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates single AccountCreated event")
         void rehydratesAccountCreated() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(List.of(created));
 
             assertEquals(new AccountId(AGGREGATE_ID), aggregate.getAccountId());
             assertEquals("Checking", aggregate.getName());
-            assertEquals(ACCOUNT_TYPE_BANK, aggregate.getAccountType());
+            assertEquals(AccountType.BANK, aggregate.getAccountType());
             assertEquals(CURRENCY_VND, aggregate.getCurrency());
             assertEquals(BigDecimal.ZERO, aggregate.getBalance());
             assertFalse(aggregate.isArchived());
         }
 
         @Test
-        @DisplayName("rehydrates AccountCreated + IncomeRecorded → correct balance")
+        @DisplayName("rehydrates AccountCreated + IncomeRecorded -> correct balance")
         void rehydratesCreateAndIncome() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", Instant.now(), 2L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(List.of(created, income));
@@ -165,9 +178,9 @@ class AccountAggregateTest {
         }
 
         @Test
-        @DisplayName("rehydrates AccountCreated + ExpenseRecorded → correct balance")
+        @DisplayName("rehydrates AccountCreated + ExpenseRecorded -> correct balance")
         void rehydratesCreateAndExpense() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", Instant.now(), 2L);
             ExpenseRecorded expense = expenseRecorded(AGGREGATE_ID, TX_2, "200.00", "Food", "FOOD", Instant.now(), 3L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
@@ -180,7 +193,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates AccountRenamed")
         void rehydratesRename() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Old", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Old", "BANK", CURRENCY_VND, 1L);
             AccountRenamed renamed = accountRenamed(AGGREGATE_ID, "New", 2L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(List.of(created, renamed));
@@ -191,7 +204,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates AccountArchived")
         void rehydratesArchive() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             AccountArchived archived = accountArchived(AGGREGATE_ID, 2L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(List.of(created, archived));
@@ -202,7 +215,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransactionCategorized")
         void rehydratesCategorize() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", Instant.now(), 2L);
             TransactionCategorized categorized = transactionCategorized(AGGREGATE_ID, TX_1, "BONUS", 3L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
@@ -214,7 +227,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransactionCorrected")
         void rehydratesCorrect() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", Instant.now(), 2L);
             TransactionCorrected corrected = transactionCorrected(AGGREGATE_ID, TX_1, TX_2, "{\"amount\":\"600\"}", 3L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
@@ -230,7 +243,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransferRecorded — source side")
         void rehydratesTransferSource() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Deposit", "OTHER", Instant.now(), 2L);
             TransferRecorded transfer = transferRecorded(AGGREGATE_ID, TX_2,
                     AGGREGATE_ID, "dest-account", "200.00", "Transfer out", Instant.now(), 3L);
@@ -245,7 +258,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransferRecorded — destination side")
         void rehydratesTransferDestination() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Savings", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Savings", "BANK", CURRENCY_VND, 1L);
             TransferRecorded transfer = transferRecorded(AGGREGATE_ID, TX_2,
                     "source-account", AGGREGATE_ID, "200.00", "Transfer in", Instant.now(), 2L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
@@ -266,9 +279,9 @@ class AccountAggregateTest {
         }
 
         @Test
-        @DisplayName("version set to highest event version after rehydration")
+        @DisplayName("version set to count of replayed events after rehydration")
         void versionMatchesHighestEventVersion() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "100", "d", "FOOD", Instant.now(), 2L);
             ExpenseRecorded expense = expenseRecorded(AGGREGATE_ID, TX_2, "50", "d", "FOOD", Instant.now(), 3L);
             AccountRenamed renamed = accountRenamed(AGGREGATE_ID, "NewName", 4L);
@@ -290,8 +303,8 @@ class AccountAggregateTest {
         @Test
         @DisplayName("throws when attempting to create an already-created aggregate via rehydration")
         void throwsOnDuplicateAccountCreated() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
-            AccountCreated duplicate = accountCreated(AGGREGATE_ID, "Duplicate", ACCOUNT_TYPE_CASH, "USD", 2L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
+            AccountCreated duplicate = accountCreated(AGGREGATE_ID, "Duplicate", "CASH", "USD", 2L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(List.of(created));
 
@@ -301,7 +314,7 @@ class AccountAggregateTest {
         @Test
         @DisplayName("throws when TransferRecorded involves neither source nor dest matching this account")
         void throwsOnTransferNotInvolvingThisAccount() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
             TransferRecorded transfer = transferRecorded(AGGREGATE_ID, TX_2,
                     "other-account-1", "other-account-2", "200.00", "Wire", Instant.now(), 2L);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
@@ -311,8 +324,6 @@ class AccountAggregateTest {
         }
     }
 
-    // ─── renameAccount ────────────────────────────────────────────────
-
     @Nested
     @DisplayName("renameAccount")
     class RenameAccount {
@@ -321,12 +332,10 @@ class AccountAggregateTest {
         @DisplayName("produces AccountRenamed event and updates state")
         void renamesSuccessfully() {
             AccountAggregate aggregate = newAggregate();
-            aggregate.markEventsCommitted();
 
-            aggregate.renameAccount("New Name");
+            AccountRenamed event = aggregate.renameAccount("New Name");
             assertEquals("New Name", aggregate.getName());
-            assertEquals(1, aggregate.getUncommittedEvents().size());
-            assertInstanceOf(AccountRenamed.class, aggregate.getUncommittedEvents().getFirst());
+            assertInstanceOf(AccountRenamed.class, event);
         }
 
         @Test
@@ -348,13 +357,10 @@ class AccountAggregateTest {
         void rejectsRenameOnArchived() {
             AccountAggregate aggregate = newAggregate();
             aggregate.archiveAccount();
-            aggregate.markEventsCommitted();
 
             assertThrows(IllegalStateException.class, () -> aggregate.renameAccount("New"));
         }
     }
-
-    // ─── archiveAccount ───────────────────────────────────────────────
 
     @Nested
     @DisplayName("archiveAccount")
@@ -364,12 +370,10 @@ class AccountAggregateTest {
         @DisplayName("produces AccountArchived event and updates state")
         void archivesSuccessfully() {
             AccountAggregate aggregate = newAggregate();
-            aggregate.markEventsCommitted();
 
-            aggregate.archiveAccount();
+            AccountArchived event = aggregate.archiveAccount();
             assertTrue(aggregate.isArchived());
-            assertEquals(1, aggregate.getUncommittedEvents().size());
-            assertInstanceOf(AccountArchived.class, aggregate.getUncommittedEvents().getFirst());
+            assertInstanceOf(AccountArchived.class, event);
         }
 
         @Test
@@ -377,13 +381,10 @@ class AccountAggregateTest {
         void rejectsDoubleArchive() {
             AccountAggregate aggregate = newAggregate();
             aggregate.archiveAccount();
-            aggregate.markEventsCommitted();
 
             assertThrows(IllegalStateException.class, () -> aggregate.archiveAccount());
         }
     }
-
-    // ─── recordIncome ─────────────────────────────────────────────────
 
     @Nested
     @DisplayName("recordIncome")
@@ -393,9 +394,8 @@ class AccountAggregateTest {
         @DisplayName("produces IncomeRecorded event, increases balance, adds transaction")
         void recordsIncomeSuccessfully() {
             AccountAggregate aggregate = newAggregate();
-            aggregate.markEventsCommitted();
 
-            aggregate.recordIncome(TX_1, new BigDecimal("100.00"), "Salary", "SALARY", Instant.now());
+            IncomeRecorded event = aggregate.recordIncome(TX_1, new BigDecimal("100.00"), "Salary", "SALARY", Instant.now());
 
             assertEquals(new BigDecimal("100.00"), aggregate.getBalance());
             assertEquals(1, aggregate.getTransactions().size());
@@ -406,9 +406,7 @@ class AccountAggregateTest {
             assertEquals(new Category("SALARY"), tx.category());
             assertEquals("ACTIVE", tx.status());
 
-            List<Event> events = aggregate.getUncommittedEvents();
-            assertEquals(1, events.size());
-            assertInstanceOf(IncomeRecorded.class, events.getFirst());
+            assertInstanceOf(IncomeRecorded.class, event);
         }
 
         @Test
@@ -416,7 +414,6 @@ class AccountAggregateTest {
         void rejectsOnArchived() {
             AccountAggregate aggregate = newAggregate();
             aggregate.archiveAccount();
-            aggregate.markEventsCommitted();
 
             assertThrows(IllegalStateException.class, () ->
                     aggregate.recordIncome(TX_1, new BigDecimal("100"), "d", "FOOD", Instant.now()));
@@ -459,8 +456,6 @@ class AccountAggregateTest {
         }
     }
 
-    // ─── recordExpense ────────────────────────────────────────────────
-
     @Nested
     @DisplayName("recordExpense")
     class RecordExpense {
@@ -470,13 +465,16 @@ class AccountAggregateTest {
         void recordsExpenseSuccessfully() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
 
-            aggregate.recordExpense(TX_2, new BigDecimal("200.00"), "Food", "FOOD", Instant.now());
+            ExpenseRecorded event = aggregate.recordExpense(TX_2, new BigDecimal("200.00"), "Food", "FOOD", Instant.now());
 
             assertEquals(new BigDecimal("300.00"), aggregate.getBalance());
             assertEquals(2, aggregate.getTransactions().size());
             TransactionRecord tx = aggregate.getTransactions().get(new TransactionId(TX_2));
             assertEquals("EXPENSE", tx.type());
             assertEquals("ACTIVE", tx.status());
+
+            assertInstanceOf(ExpenseRecorded.class, event);
+            assertEquals(new BigDecimal("200.00"), event.amount());
         }
 
         @Test
@@ -490,9 +488,8 @@ class AccountAggregateTest {
         @Test
         @DisplayName("allows expense exceeding balance on credit account")
         void allowsOverspendOnCredit() {
-            AccountAggregate aggregate = AccountAggregate.createAccount(
-                    AGGREGATE_ID, "CreditCard", ACCOUNT_TYPE_CREDIT, "USD");
-            aggregate.markEventsCommitted();
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            aggregate.createAccount(AGGREGATE_ID, "CreditCard", "CREDIT", "USD");
 
             assertDoesNotThrow(() ->
                     aggregate.recordExpense(TX_1, new BigDecimal("500.00"), "Shopping", "OTHER", Instant.now()));
@@ -500,8 +497,6 @@ class AccountAggregateTest {
             assertEquals(new BigDecimal("-500.00"), aggregate.getBalance());
         }
     }
-
-    // ─── recordTransfer ───────────────────────────────────────────────
 
     @Nested
     @DisplayName("recordTransfer")
@@ -512,16 +507,13 @@ class AccountAggregateTest {
         void recordsTransferOutSuccessfully() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
 
-            aggregate.recordTransfer(TX_2, "dest-account", new BigDecimal("200.00"), "Wire", Instant.now());
+            TransferRecorded event = aggregate.recordTransfer(TX_2, "dest-account", new BigDecimal("200.00"), "Wire", Instant.now());
 
             assertEquals(new BigDecimal("300.00"), aggregate.getBalance());
             TransactionRecord tx = aggregate.getTransactions().get(new TransactionId(TX_2));
             assertEquals("TRANSFER_OUT", tx.type());
             assertEquals("ACTIVE", tx.status());
 
-            List<Event> events = aggregate.getUncommittedEvents();
-            assertEquals(1, events.size());
-            TransferRecorded event = (TransferRecorded) events.getFirst();
             assertEquals(AGGREGATE_ID, event.fromAccountId());
             assertEquals("dest-account", event.toAccountId());
         }
@@ -539,14 +531,11 @@ class AccountAggregateTest {
         void rejectsOnArchived() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
             aggregate.archiveAccount();
-            aggregate.markEventsCommitted();
 
             assertThrows(IllegalStateException.class, () ->
                     aggregate.recordTransfer(TX_2, "dest", new BigDecimal("100"), "Wire", Instant.now()));
         }
     }
-
-    // ─── categorizeTransaction ────────────────────────────────────────
 
     @Nested
     @DisplayName("categorizeTransaction")
@@ -556,13 +545,11 @@ class AccountAggregateTest {
         @DisplayName("updates category on existing transaction")
         void updatesCategory() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
-            aggregate.markEventsCommitted();
 
-            aggregate.categorizeTransaction(TX_1, "BONUS");
+            TransactionCategorized event = aggregate.categorizeTransaction(TX_1, "BONUS");
 
             assertEquals(new Category("BONUS"), aggregate.getTransactions().get(new TransactionId(TX_1)).category());
-            assertEquals(1, aggregate.getUncommittedEvents().size());
-            assertInstanceOf(TransactionCategorized.class, aggregate.getUncommittedEvents().getFirst());
+            assertInstanceOf(TransactionCategorized.class, event);
         }
 
         @Test
@@ -577,9 +564,7 @@ class AccountAggregateTest {
         @DisplayName("rejects same category")
         void rejectsSameCategory() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
-            aggregate.markEventsCommitted();
             aggregate.categorizeTransaction(TX_1, "BONUS");
-            aggregate.markEventsCommitted();
 
             assertThrows(IllegalArgumentException.class, () ->
                     aggregate.categorizeTransaction(TX_1, "BONUS"));
@@ -594,8 +579,6 @@ class AccountAggregateTest {
         }
     }
 
-    // ─── correctTransaction ───────────────────────────────────────────
-
     @Nested
     @DisplayName("correctTransaction")
     class CorrectTransaction {
@@ -604,18 +587,15 @@ class AccountAggregateTest {
         @DisplayName("corrects transaction, marks original as CORRECTED, adds correction record")
         void correctsTransactionSuccessfully() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
-            aggregate.markEventsCommitted();
 
-            aggregate.correctTransaction(TX_1, TX_2, "{\"amount\":\"600.00\"}");
+            TransactionCorrected event = aggregate.correctTransaction(TX_1, TX_2, "{\"amount\":\"600.00\"}");
 
             assertEquals("CORRECTED", aggregate.getTransactions().get(new TransactionId(TX_1)).status());
             TransactionRecord correction = aggregate.getTransactions().get(new TransactionId(TX_2));
             assertEquals("CORRECTION", correction.type());
             assertEquals(new TransactionId(TX_1), correction.correctionOf());
 
-            List<Event> events = aggregate.getUncommittedEvents();
-            assertEquals(1, events.size());
-            assertInstanceOf(TransactionCorrected.class, events.getFirst());
+            assertInstanceOf(TransactionCorrected.class, event);
         }
 
         @Test
@@ -630,9 +610,7 @@ class AccountAggregateTest {
         @DisplayName("rejects already corrected transaction")
         void rejectsAlreadyCorrected() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
-            aggregate.markEventsCommitted();
             aggregate.correctTransaction(TX_1, TX_2, "{}");
-            aggregate.markEventsCommitted();
 
             assertThrows(IllegalStateException.class, () ->
                     aggregate.correctTransaction(TX_1, TX_3, "{}"));
@@ -647,51 +625,39 @@ class AccountAggregateTest {
         }
     }
 
-    // ─── uncommitted events lifecycle ─────────────────────────────────
-
     @Nested
-    @DisplayName("uncommitted events lifecycle")
-    class UncommittedEvents {
+    @DisplayName("command chaining")
+    class CommandChaining {
 
         @Test
-        @DisplayName("multiple commands accumulate events in order")
-        void multipleCommandsAccumulateEvents() {
+        @DisplayName("multiple commands produce correct events in sequence")
+        void multipleCommandsProduceEventsInSequence() {
             AccountAggregate aggregate = newAggregateWithBalance("500.00");
-            aggregate.markEventsCommitted();
 
-            aggregate.recordIncome(TX_2, new BigDecimal("200"), "Bonus", "SALARY", Instant.now());
-            aggregate.recordExpense(TX_3, new BigDecimal("100"), "Food", "FOOD", Instant.now());
+            IncomeRecorded income = aggregate.recordIncome(TX_2, new BigDecimal("200"), "Bonus", "SALARY", Instant.now());
+            assertInstanceOf(IncomeRecorded.class, income);
 
-            List<Event> events = aggregate.getUncommittedEvents();
-            assertEquals(2, events.size());
-            assertInstanceOf(IncomeRecorded.class, events.get(0));
-            assertInstanceOf(ExpenseRecorded.class, events.get(1));
+            ExpenseRecorded expense = aggregate.recordExpense(TX_3, new BigDecimal("100"), "Food", "FOOD", Instant.now());
+            assertInstanceOf(ExpenseRecorded.class, expense);
+
+            assertEquals(new BigDecimal("600.00"), aggregate.getBalance());
         }
 
         @Test
-        @DisplayName("markEventsCommitted clears uncommitted list but preserves state")
-        void markEventsCommittedClearsList() {
+        @DisplayName("state persists across multiple commands without markEventsCommitted")
+        void statePersistsAcrossCommands() {
             AccountAggregate aggregate = newAggregate();
-            aggregate.markEventsCommitted();
-            aggregate.renameAccount("Renamed");
-            assertEquals(1, aggregate.getUncommittedEvents().size());
 
-            aggregate.markEventsCommitted();
-            assertTrue(aggregate.getUncommittedEvents().isEmpty());
+            AccountRenamed renamed = aggregate.renameAccount("Renamed");
+            assertInstanceOf(AccountRenamed.class, renamed);
+            assertEquals("Renamed", aggregate.getName());
+
+            IncomeRecorded income = aggregate.recordIncome(TX_1, new BigDecimal("100"), "Salary", "SALARY", Instant.now());
+            assertInstanceOf(IncomeRecorded.class, income);
+            assertEquals(0, aggregate.getBalance().compareTo(new BigDecimal("100")));
             assertEquals("Renamed", aggregate.getName());
         }
-
-        @Test
-        @DisplayName("getUncommittedEvents returns defensive copy")
-        void returnsDefensiveCopy() {
-            AccountAggregate aggregate = newAggregate();
-            List<Event> events = aggregate.getUncommittedEvents();
-            assertEquals(1, events.size());
-            assertThrows(UnsupportedOperationException.class, () -> events.clear());
-        }
     }
-
-    // ─── version tracking ─────────────────────────────────────────────
 
     @Nested
     @DisplayName("version tracking")
@@ -700,16 +666,16 @@ class AccountAggregateTest {
         @Test
         @DisplayName("version starts at 1 after createAccount")
         void versionAfterCreate() {
-            AccountAggregate aggregate = AccountAggregate.createAccount(
-                    AGGREGATE_ID, "Test", ACCOUNT_TYPE_BANK, CURRENCY_VND);
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            aggregate.createAccount(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND);
             assertEquals(1L, aggregate.getVersion());
         }
 
         @Test
         @DisplayName("version increments with each command after creation")
         void versionIncrementsWithCommands() {
-            AccountAggregate aggregate = AccountAggregate.createAccount(
-                    AGGREGATE_ID, "Test", ACCOUNT_TYPE_BANK, CURRENCY_VND);
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            aggregate.createAccount(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND);
             assertEquals(1L, aggregate.getVersion());
 
             aggregate.recordIncome(TX_1, new BigDecimal("500"), "Salary", "SALARY", Instant.now());
@@ -720,8 +686,6 @@ class AccountAggregateTest {
         }
     }
 
-    // ─── accessors ────────────────────────────────────────────────────
-
     @Nested
     @DisplayName("accessors")
     class Accessors {
@@ -730,7 +694,6 @@ class AccountAggregateTest {
         @DisplayName("getTransactions returns defensive copy")
         void getTransactionsReturnsDefensiveCopy() {
             AccountAggregate aggregate = newAggregate();
-            aggregate.markEventsCommitted();
             aggregate.recordIncome(TX_1, new BigDecimal("100"), "Test", "OTHER", Instant.now());
 
             var copy = aggregate.getTransactions();
@@ -741,12 +704,12 @@ class AccountAggregateTest {
         @Test
         @DisplayName("all accessors return correct values on fresh aggregate")
         void accessorsOnFreshAggregate() {
-            AccountAggregate aggregate = AccountAggregate.createAccount(
-                    AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, "USD");
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            aggregate.createAccount(AGGREGATE_ID, "Checking", "BANK", "USD");
 
             assertEquals(new AccountId(AGGREGATE_ID), aggregate.getAccountId());
             assertEquals("Checking", aggregate.getName());
-            assertEquals(ACCOUNT_TYPE_BANK, aggregate.getAccountType());
+            assertEquals(AccountType.BANK, aggregate.getAccountType());
             assertEquals("USD", aggregate.getCurrency());
             assertEquals(BigDecimal.ZERO, aggregate.getBalance());
             assertFalse(aggregate.isArchived());
@@ -756,14 +719,15 @@ class AccountAggregateTest {
     // ─── helpers ──────────────────────────────────────────────────────
 
     private static AccountAggregate newAggregate() {
-        return AccountAggregate.createAccount(AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND);
+        AccountAggregate aggregate = AccountAggregate.forCreation();
+        aggregate.createAccount(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+        return aggregate;
     }
 
     private AccountAggregate newAggregateWithBalance(String initialIncome) {
-        AccountAggregate aggregate = AccountAggregate.createAccount(
-                AGGREGATE_ID, "Checking", ACCOUNT_TYPE_BANK, CURRENCY_VND);
+        AccountAggregate aggregate = AccountAggregate.forCreation();
+        aggregate.createAccount(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
         aggregate.recordIncome(TX_1, new BigDecimal(initialIncome), "Initial", "OTHER", Instant.now());
-        aggregate.markEventsCommitted();
         return aggregate;
     }
 

@@ -11,6 +11,7 @@ import vn.pvk.financialledgerdemo.domain.event.TransactionCategorized;
 import vn.pvk.financialledgerdemo.domain.event.TransactionCorrected;
 import vn.pvk.financialledgerdemo.domain.event.TransferRecorded;
 import vn.pvk.financialledgerdemo.domain.valueobject.AccountId;
+import vn.pvk.financialledgerdemo.domain.valueobject.AccountType;
 import vn.pvk.financialledgerdemo.domain.valueobject.Category;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
 
@@ -23,13 +24,10 @@ import java.util.UUID;
 public final class AccountAggregate extends BaseAggregate {
 
     private static final String AGGREGATE_TYPE = "ACCOUNT";
-    private static final String ACCOUNT_TYPE_CASH = "CASH";
-    private static final String ACCOUNT_TYPE_BANK = "BANK";
-    private static final String ACCOUNT_TYPE_CREDIT = "CREDIT";
 
     AccountId accountId;
     String name;
-    String accountType;
+    AccountType accountType;
     String currency;
     boolean archived;
     BigDecimal balance;
@@ -38,38 +36,38 @@ public final class AccountAggregate extends BaseAggregate {
     private AccountAggregate() {
     }
 
-    static AccountAggregate forRehydration() {
+    public static AccountAggregate forCreation() {
         return new AccountAggregate();
     }
 
-    public static AccountAggregate createAccount(String aggregateId, String name, String accountType, String currency) {
+    public static AccountAggregate forRehydration() {
+        return new AccountAggregate();
+    }
+
+    public AccountCreated createAccount(String aggregateId, String name, String accountType, String currency) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Account name must not be blank");
         }
-        if (accountType == null || !isValidAccountType(accountType)) {
-            throw new IllegalArgumentException("Invalid account type: " + accountType
-                    + ". Must be one of: " + ACCOUNT_TYPE_CASH + ", " + ACCOUNT_TYPE_BANK + ", " + ACCOUNT_TYPE_CREDIT);
-        }
+        AccountType type = AccountType.fromString(accountType);
         if (currency == null || currency.isBlank()) {
             throw new IllegalArgumentException("Currency must not be blank");
         }
-
-        AccountAggregate aggregate = new AccountAggregate();
-        aggregate.applyAndCollect(new AccountCreated(
+        var event = new AccountCreated(
                 UUID.randomUUID(),
                 aggregateId,
                 AGGREGATE_TYPE,
                 null,
                 Instant.now(),
                 name,
-                accountType,
+                type.name(),
                 currency,
                 null
-        ));
-        return aggregate;
+        );
+        apply(event);
+        return event;
     }
 
-    public void renameAccount(String newName) {
+    public AccountRenamed renameAccount(String newName) {
         assertNotArchived();
         if (newName == null || newName.isBlank()) {
             throw new IllegalArgumentException("New account name must not be blank");
@@ -77,7 +75,7 @@ public final class AccountAggregate extends BaseAggregate {
         if (newName.equals(this.name)) {
             throw new IllegalArgumentException("New name is the same as the current name");
         }
-        applyAndCollect(new AccountRenamed(
+        var event = new AccountRenamed(
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
@@ -86,14 +84,16 @@ public final class AccountAggregate extends BaseAggregate {
                 newName,
                 Instant.now(),
                 null
-        ));
+        );
+        apply(event);
+        return event;
     }
 
-    public void archiveAccount() {
+    public AccountArchived archiveAccount() {
         if (this.archived) {
             throw new IllegalStateException("Account is already archived");
         }
-        applyAndCollect(new AccountArchived(
+        var event = new AccountArchived(
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
@@ -101,14 +101,16 @@ public final class AccountAggregate extends BaseAggregate {
                 Instant.now(),
                 Instant.now(),
                 null
-        ));
+        );
+        apply(event);
+        return event;
     }
 
-    public void recordIncome(String transactionId, BigDecimal amount, String description, String category, Instant occurredAt) {
+    public IncomeRecorded recordIncome(String transactionId, BigDecimal amount, String description, String category, Instant occurredAt) {
         assertNotArchived();
         assertValidTransaction(transactionId, amount, description, category);
         assertTransactionIdUnique(transactionId);
-        applyAndCollect(new IncomeRecorded(
+        var event = new IncomeRecorded(
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
@@ -120,18 +122,20 @@ public final class AccountAggregate extends BaseAggregate {
                 category,
                 occurredAt,
                 null
-        ));
+        );
+        apply(event);
+        return event;
     }
 
-    public void recordExpense(String transactionId, BigDecimal amount, String description, String category, Instant occurredAt) {
+    public ExpenseRecorded recordExpense(String transactionId, BigDecimal amount, String description, String category, Instant occurredAt) {
         assertNotArchived();
         assertValidTransaction(transactionId, amount, description, category);
         assertTransactionIdUnique(transactionId);
-        if (!ACCOUNT_TYPE_CREDIT.equals(accountType) && balance.compareTo(amount) < 0) {
+        if (accountType != AccountType.CREDIT && balance.compareTo(amount) < 0) {
             throw new IllegalStateException("Insufficient balance: " + balance
                     + " for expense of " + amount);
         }
-        applyAndCollect(new ExpenseRecorded(
+        var event = new ExpenseRecorded(
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
@@ -143,10 +147,12 @@ public final class AccountAggregate extends BaseAggregate {
                 category,
                 occurredAt,
                 null
-        ));
+        );
+        apply(event);
+        return event;
     }
 
-    public void recordTransfer(String transactionId, String toAccountId, BigDecimal amount, String description, Instant occurredAt) {
+    public TransferRecorded recordTransfer(String transactionId, String toAccountId, BigDecimal amount, String description, Instant occurredAt) {
         assertNotArchived();
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Transfer amount must be positive");
@@ -158,11 +164,11 @@ public final class AccountAggregate extends BaseAggregate {
         if (accountId.value().equals(toAccountId)) {
             throw new IllegalArgumentException("Cannot transfer to the same account");
         }
-        if (!ACCOUNT_TYPE_CREDIT.equals(accountType) && balance.compareTo(amount) < 0) {
+        if (accountType != AccountType.CREDIT && balance.compareTo(amount) < 0) {
             throw new IllegalStateException("Insufficient balance: " + balance
                     + " for transfer of " + amount);
         }
-        applyAndCollect(new TransferRecorded(
+        var event = new TransferRecorded(
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
@@ -175,10 +181,12 @@ public final class AccountAggregate extends BaseAggregate {
                 description,
                 occurredAt,
                 null
-        ));
+        );
+        apply(event);
+        return event;
     }
 
-    public void categorizeTransaction(String transactionId, String category) {
+    public TransactionCategorized categorizeTransaction(String transactionId, String category) {
         assertNotArchived();
         if (category == null || category.isBlank()) {
             throw new IllegalArgumentException("Category must not be blank");
@@ -191,7 +199,7 @@ public final class AccountAggregate extends BaseAggregate {
         if (existing.category() != null && existing.category().value().equals(category)) {
             throw new IllegalArgumentException("Transaction is already in category: " + category);
         }
-        applyAndCollect(new TransactionCategorized(
+        var event = new TransactionCategorized(
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
@@ -201,10 +209,12 @@ public final class AccountAggregate extends BaseAggregate {
                 category,
                 Instant.now(),
                 null
-        ));
+        );
+        apply(event);
+        return event;
     }
 
-    public void correctTransaction(String originalTransactionId, String correctionTransactionId, String correctedFields) {
+    public TransactionCorrected correctTransaction(String originalTransactionId, String correctionTransactionId, String correctedFields) {
         assertNotArchived();
         TransactionId originalTxId = new TransactionId(originalTransactionId);
         TransactionRecord existing = transactions.get(originalTxId);
@@ -215,7 +225,7 @@ public final class AccountAggregate extends BaseAggregate {
             throw new IllegalStateException("Transaction is already corrected: " + originalTransactionId);
         }
         assertTransactionIdUnique(correctionTransactionId);
-        applyAndCollect(new TransactionCorrected(
+        var event = new TransactionCorrected(
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
@@ -226,7 +236,9 @@ public final class AccountAggregate extends BaseAggregate {
                 correctedFields,
                 Instant.now(),
                 null
-        ));
+        );
+        apply(event);
+        return event;
     }
 
     // ─── event handlers ───────────────────────────────────────────────
@@ -249,7 +261,7 @@ public final class AccountAggregate extends BaseAggregate {
         }
         this.accountId = new AccountId(event.aggregateId());
         this.name = event.name();
-        this.accountType = event.accountType();
+        this.accountType = AccountType.valueOf(event.accountType());
         this.currency = event.currency();
         this.archived = false;
         this.balance = BigDecimal.ZERO;
@@ -398,10 +410,6 @@ public final class AccountAggregate extends BaseAggregate {
         if (transactions.containsKey(new TransactionId(transactionId))) {
             throw new IllegalArgumentException("Duplicate transaction ID: " + transactionId);
         }
-    }
-
-    private static boolean isValidAccountType(String type) {
-        return ACCOUNT_TYPE_CASH.equals(type) || ACCOUNT_TYPE_BANK.equals(type) || ACCOUNT_TYPE_CREDIT.equals(type);
     }
 
     public LinkedHashMap<TransactionId, TransactionRecord> getTransactions() {
