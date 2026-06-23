@@ -1,6 +1,6 @@
 package vn.pvk.financialledgerdemo.domain.event;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 public record AccountArchived(
@@ -8,8 +8,8 @@ public record AccountArchived(
         String aggregateId,
         String aggregateType,
         Long aggregateVersion,
-        Instant occurredAt,
-        Instant archivedAt, Long version) implements Event {
+        LocalDateTime occurredAt,
+        LocalDateTime archivedAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "AccountArchived";
 

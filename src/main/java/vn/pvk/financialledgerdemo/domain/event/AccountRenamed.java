@@ -1,6 +1,6 @@
 package vn.pvk.financialledgerdemo.domain.event;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 public record AccountRenamed(
@@ -8,9 +8,9 @@ public record AccountRenamed(
         String aggregateId,
         String aggregateType,
         Long aggregateVersion,
-        Instant occurredAt,
+        LocalDateTime occurredAt,
         String newName,
-        Instant changedAt, Long version) implements Event {
+        LocalDateTime changedAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "AccountRenamed";
 

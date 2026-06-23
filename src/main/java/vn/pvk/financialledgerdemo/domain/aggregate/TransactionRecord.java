@@ -4,8 +4,8 @@ import vn.pvk.financialledgerdemo.domain.valueobject.Category;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
 
 public record TransactionRecord(TransactionId transactionId, String type, BigDecimal amount, String description,
-                                Category category, Instant occurredAt, String status, TransactionId correctionOf) {
+                                Category category, LocalDateTime occurredAt, String status, TransactionId correctionOf) {
 }

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<div th:replace="~{fragments/layout :: navbar}"></div>
+
+<main class="container">
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <div class="page-header">
+        <h1>Accounts</h1>
+        <a th:href="@{/accounts/new}" class="btn btn-primary">+ Create Account</a>
+    </div>
+
+    <div th:if="${accounts == null || accounts.isEmpty()}">
+        <p class="empty-state">No accounts created yet. Click "Create Account" to get started.</p>
+    </div>
+
+    <table th:if="${accounts != null && !accounts.isEmpty()}" class="table">
+        <thead>
+        <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Balance</th>
+            <th>Status</th>
+            <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="account : ${accounts}">
+            <td>
+                <a th:href="@{/accounts/{id}(id=${account.id()})}" th:text="${account.name()}"></a>
+            </td>
+            <td th:text="${account.type()}"></td>
+            <td th:text="${account.balance()} + ' ' + ${account.currency()}"></td>
+            <td>
+                <span th:if="${account.archived()}" class="badge badge-archived">Archived</span>
+                <span th:unless="${account.archived()}" class="badge badge-active">Active</span>
+            </td>
+            <td class="actions">
+                <a th:href="@{/accounts/{id}(id=${account.id()})}" class="btn btn-sm">View</a>
+                <form th:unless="${account.archived()}"
+                      th:action="@{/accounts/{id}/archive(id=${account.id()})}"
+                      method="post"
+                      style="display:inline">
+                    <button type="submit" class="btn btn-sm btn-warning"
+                            onclick="return confirm('Archive this account?')">Archive</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

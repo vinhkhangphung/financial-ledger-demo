@@ -16,7 +16,7 @@ import vn.pvk.financialledgerdemo.domain.valueobject.Category;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 
@@ -57,7 +57,7 @@ public final class AccountAggregate extends BaseAggregate {
                 aggregateId,
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
+                LocalDateTime.now(),
                 name,
                 type.name(),
                 currency,
@@ -80,9 +80,9 @@ public final class AccountAggregate extends BaseAggregate {
                 accountId.value(),
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
+                LocalDateTime.now(),
                 newName,
-                Instant.now(),
+                LocalDateTime.now(),
                 null
         );
         apply(event);
@@ -98,15 +98,15 @@ public final class AccountAggregate extends BaseAggregate {
                 accountId.value(),
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
-                Instant.now(),
+                LocalDateTime.now(),
+                LocalDateTime.now(),
                 null
         );
         apply(event);
         return event;
     }
 
-    public IncomeRecorded recordIncome(String transactionId, BigDecimal amount, String description, String category, Instant occurredAt) {
+    public IncomeRecorded recordIncome(String transactionId, BigDecimal amount, String description, String category, LocalDateTime occurredAt) {
         assertNotArchived();
         assertValidTransaction(transactionId, amount, description, category);
         assertTransactionIdUnique(transactionId);
@@ -115,7 +115,7 @@ public final class AccountAggregate extends BaseAggregate {
                 accountId.value(),
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
+                LocalDateTime.now(),
                 transactionId,
                 amount,
                 description,
@@ -127,7 +127,7 @@ public final class AccountAggregate extends BaseAggregate {
         return event;
     }
 
-    public ExpenseRecorded recordExpense(String transactionId, BigDecimal amount, String description, String category, Instant occurredAt) {
+    public ExpenseRecorded recordExpense(String transactionId, BigDecimal amount, String description, String category, LocalDateTime occurredAt) {
         assertNotArchived();
         assertValidTransaction(transactionId, amount, description, category);
         assertTransactionIdUnique(transactionId);
@@ -140,7 +140,7 @@ public final class AccountAggregate extends BaseAggregate {
                 accountId.value(),
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
+                LocalDateTime.now(),
                 transactionId,
                 amount,
                 description,
@@ -152,7 +152,7 @@ public final class AccountAggregate extends BaseAggregate {
         return event;
     }
 
-    public TransferRecorded recordTransfer(String transactionId, String toAccountId, BigDecimal amount, String description, Instant occurredAt) {
+    public TransferRecorded recordTransfer(String transactionId, String toAccountId, BigDecimal amount, String description, LocalDateTime occurredAt) {
         assertNotArchived();
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Transfer amount must be positive");
@@ -173,7 +173,7 @@ public final class AccountAggregate extends BaseAggregate {
                 accountId.value(),
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
+                LocalDateTime.now(),
                 transactionId,
                 accountId.value(),
                 toAccountId,
@@ -204,10 +204,10 @@ public final class AccountAggregate extends BaseAggregate {
                 accountId.value(),
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
+                LocalDateTime.now(),
                 transactionId,
                 category,
-                Instant.now(),
+                LocalDateTime.now(),
                 null
         );
         apply(event);
@@ -230,11 +230,11 @@ public final class AccountAggregate extends BaseAggregate {
                 accountId.value(),
                 AGGREGATE_TYPE,
                 null,
-                Instant.now(),
+                LocalDateTime.now(),
                 originalTransactionId,
                 correctionTransactionId,
                 correctedFields,
-                Instant.now(),
+                LocalDateTime.now(),
                 null
         );
         apply(event);
@@ -352,7 +352,7 @@ public final class AccountAggregate extends BaseAggregate {
                 BigDecimal.ZERO,
                 event.correctedFields(),
                 existing.category(),
-                Instant.now(),
+                LocalDateTime.now(),
                 "CORRECTION",
                 originalTxId
         ));

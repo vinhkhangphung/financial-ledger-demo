@@ -1,0 +1,7 @@
+package vn.pvk.financialledgerdemo.application.command;
+
+import jakarta.validation.constraints.NotBlank;
+
+public record RenameAccountCommand(@NotBlank String accountId,
+                                   @NotBlank String newName) {
+}

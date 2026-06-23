@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${pageTitle} ?: 'Financial Ledger'">Financial Ledger</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+    <nav th:fragment="navbar" class="navbar">
+        <div class="nav-brand">Financial Ledger</div>
+        <ul class="nav-links">
+            <li><a th:href="@{/}" class="nav-link">Dashboard</a></li>
+            <li><a th:href="@{/accounts}" class="nav-link">Accounts</a></li>
+            <li><a href="#" class="nav-link">Transactions</a></li>
+            <li><a href="#" class="nav-link">Reports</a></li>
+            <li><a href="#" class="nav-link">Admin</a></li>
+        </ul>
+    </nav>
+
+    <div th:fragment="alerts">
+        <div th:if="${successMessage}" class="alert alert-success" th:text="${successMessage}"></div>
+        <div th:if="${errorMessage}" class="alert alert-error" th:text="${errorMessage}"></div>
+    </div>
+</body>
+</html>

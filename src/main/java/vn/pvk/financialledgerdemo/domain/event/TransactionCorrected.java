@@ -1,6 +1,6 @@
 package vn.pvk.financialledgerdemo.domain.event;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 public record TransactionCorrected(
@@ -8,11 +8,11 @@ public record TransactionCorrected(
         String aggregateId,
         String aggregateType,
         Long aggregateVersion,
-        Instant occurredAt,
+        LocalDateTime occurredAt,
         String originalTransactionId,
         String correctionTransactionId,
         String correctedFields,
-        Instant correctedAt, Long version) implements Event {
+        LocalDateTime correctedAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "TransactionCorrected";
 

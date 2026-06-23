@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<div th:replace="~{fragments/layout :: navbar}"></div>
+
+<main class="container">
+    <div th:replace="~{fragments/layout :: alerts}"></div>
+
+    <div class="page-header">
+        <h1 th:text="${account.name()}">Account Name</h1>
+        <span th:if="${account.archived()}" class="badge badge-archived">Archived</span>
+    </div>
+
+    <div class="account-detail-header">
+        <div class="detail-item">
+            <span class="detail-label">Type</span>
+            <span class="detail-value" th:text="${account.type()}"></span>
+        </div>
+        <div class="detail-item">
+            <span class="detail-label">Balance</span>
+            <span class="detail-value balance" th:text="${account.balance() + ' ' + account.currency()}"></span>
+        </div>
+        <div class="detail-item">
+            <span class="detail-label">Transactions</span>
+            <span class="detail-value" th:text="${account.transactionCount()}"></span>
+        </div>
+        <div class="detail-item" th:if="${account.lastActivityAt() != null}">
+            <span class="detail-label">Last Activity</span>
+            <span class="detail-value" th:text="${account.lastActivityAt()}"></span>
+        </div>
+    </div>
+
+    <div th:unless="${account.archived()}" class="detail-actions">
+        <form th:action="@{/accounts/{id}/rename(id=${account.id()})}"
+              method="post"
+              th:object="${renameCommand}"
+              class="form-inline">
+            <input type="hidden" th:field="*{accountId}">
+            <input type="text" th:field="*{newName}" class="form-control" placeholder="New name" required>
+            <span th:if="${#fields.hasErrors('newName')}" th:errors="*{newName}" class="field-error"></span>
+            <button type="submit" class="btn btn-sm">Rename</button>
+        </form>
+
+        <form th:action="@{/accounts/{id}/archive(id=${account.id()})}"
+              method="post"
+              style="display:inline">
+            <button type="submit" class="btn btn-sm btn-warning"
+                    onclick="return confirm('Archive this account?')">Archive Account</button>
+        </form>
+    </div>
+
+    <h2>Transaction History</h2>
+
+    <div th:if="${transactions == null || transactions.isEmpty()}">
+        <p class="empty-state">No transactions recorded yet.</p>
+    </div>
+
+    <table th:if="${transactions != null && !transactions.isEmpty()}" class="table">
+        <thead>
+        <tr>
+            <th>Date</th>
+            <th>Type</th>
+            <th>Amount</th>
+            <th>Description</th>
+            <th>Category</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="tx : ${transactions}">
+            <td th:text="${tx.occurredAt()}"></td>
+            <td th:text="${tx.type()}"></td>
+            <td th:text="${tx.amount()} + ' ' + ${account.currency()}"></td>
+            <td th:text="${tx.description()}"></td>
+            <td th:text="${tx.category() != null ? tx.category() : '-'}"></td>
+        </tr>
+        </tbody>
+    </table>
+
+    <div class="back-link">
+        <a th:href="@{/accounts}">&larr; Back to Accounts</a>
+    </div>
+</main>
+</body>
+</html>

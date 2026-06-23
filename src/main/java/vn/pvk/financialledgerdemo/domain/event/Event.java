@@ -1,6 +1,6 @@
 package vn.pvk.financialledgerdemo.domain.event;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 public interface Event {
@@ -9,6 +9,6 @@ public interface Event {
     String aggregateType();
     Long aggregateVersion();
     String eventType();
-    Instant occurredAt();
+    LocalDateTime occurredAt();
     Long version();
 }

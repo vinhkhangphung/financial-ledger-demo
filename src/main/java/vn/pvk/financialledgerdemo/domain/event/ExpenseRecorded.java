@@ -1,7 +1,7 @@
 package vn.pvk.financialledgerdemo.domain.event;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 public record ExpenseRecorded(
@@ -9,12 +9,12 @@ public record ExpenseRecorded(
         String aggregateId,
         String aggregateType,
         Long aggregateVersion,
-        Instant occurredAt,
+        LocalDateTime occurredAt,
         String transactionId,
         BigDecimal amount,
         String description,
         String category,
-        Instant transactionOccurredAt, Long version) implements Event {
+        LocalDateTime transactionOccurredAt, Long version) implements Event {
 
     public static final String EVENT_TYPE = "ExpenseRecorded";
 

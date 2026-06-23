@@ -2,9 +2,12 @@ package vn.pvk.financialledgerdemo.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
 import vn.pvk.financialledgerdemo.application.api.AccountService;
+import vn.pvk.financialledgerdemo.application.command.ArchiveAccountCommand;
 import vn.pvk.financialledgerdemo.application.command.CreateAccountCommand;
 import vn.pvk.financialledgerdemo.application.command.RecordBalanceChangeCommand;
+import vn.pvk.financialledgerdemo.application.command.RenameAccountCommand;
 import vn.pvk.financialledgerdemo.domain.aggregate.AccountAggregate;
 import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.valueobject.AccountId;
@@ -19,6 +22,7 @@ import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
 @Slf4j
+@Service
 public class AccountServiceImpl implements AccountService {
 
     private final EventStore eventStore;
@@ -60,6 +64,24 @@ public class AccountServiceImpl implements AccountService {
             throw new IllegalArgumentException("Amount must not be zero");
         }
 
+        eventStore.append(command.accountId(), expectedVersion, List.of(event));
+        projectionUpdater.onEvent(event);
+    }
+
+    @Override
+    public void handle(RenameAccountCommand command) {
+        AccountAggregate aggregate = getAccount(command.accountId());
+        Long expectedVersion = aggregate.getVersion();
+        Event event = aggregate.renameAccount(command.newName());
+        eventStore.append(command.accountId(), expectedVersion, List.of(event));
+        projectionUpdater.onEvent(event);
+    }
+
+    @Override
+    public void handle(ArchiveAccountCommand command) {
+        AccountAggregate aggregate = getAccount(command.accountId());
+        Long expectedVersion = aggregate.getVersion();
+        Event event = aggregate.archiveAccount();
         eventStore.append(command.accountId(), expectedVersion, List.of(event));
         projectionUpdater.onEvent(event);
     }

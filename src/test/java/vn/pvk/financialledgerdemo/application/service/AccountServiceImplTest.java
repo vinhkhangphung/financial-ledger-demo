@@ -27,7 +27,7 @@ import vn.pvk.financialledgerdemo.infrastructure.projection.ProjectionUpdater;
 import vn.pvk.financialledgerdemo.infrastructure.repository.eventstore.EventStore;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -182,7 +182,7 @@ class AccountServiceImplTest {
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
-                    AGGREGATE_ID_1, new BigDecimal("500.00"), "Salary", "SALARY", Instant.now());
+                    AGGREGATE_ID_1, new BigDecimal("500.00"), "Salary", "SALARY", LocalDateTime.now());
 
             ArgumentCaptor<List<Event>> eventsCaptor = ArgumentCaptor.forClass(List.class);
 
@@ -203,11 +203,11 @@ class AccountServiceImplTest {
         @Test
         @DisplayName("negative amount routes to recordExpense and produces ExpenseRecorded event")
         void negativeAmountRecordsExpense() {
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "500.00", "Deposit", "OTHER", Instant.now());
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "500.00", "Deposit", "OTHER", LocalDateTime.now());
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent, income));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
-                    AGGREGATE_ID_1, new BigDecimal("-200.00"), "Food", "FOOD", Instant.now());
+                    AGGREGATE_ID_1, new BigDecimal("-200.00"), "Food", "FOOD", LocalDateTime.now());
 
             ArgumentCaptor<List<Event>> eventsCaptor = ArgumentCaptor.forClass(List.class);
 
@@ -231,7 +231,7 @@ class AccountServiceImplTest {
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
-                    AGGREGATE_ID_1, BigDecimal.ZERO, "Desc", "FOOD", Instant.now());
+                    AGGREGATE_ID_1, BigDecimal.ZERO, "Desc", "FOOD", LocalDateTime.now());
 
             assertThrows(IllegalArgumentException.class, () -> accountService.handle(command));
             verify(eventStore, never()).append(any(), any(), anyList());
@@ -244,7 +244,7 @@ class AccountServiceImplTest {
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
-                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", Instant.now());
+                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", LocalDateTime.now());
 
             accountService.handle(command);
 
@@ -257,7 +257,7 @@ class AccountServiceImplTest {
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
-                    AGGREGATE_ID_1, new BigDecimal("-500.00"), "Rent", "RENT", Instant.now());
+                    AGGREGATE_ID_1, new BigDecimal("-500.00"), "Rent", "RENT", LocalDateTime.now());
 
             assertThrows(IllegalStateException.class, () -> accountService.handle(command));
             verify(eventStore, never()).append(any(), any(), anyList());
@@ -272,7 +272,7 @@ class AccountServiceImplTest {
                     .when(eventStore).append(eq(AGGREGATE_ID_1), eq(1L), anyList());
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
-                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", Instant.now());
+                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", LocalDateTime.now());
 
             assertThrows(OptimisticConcurrencyException.class, () -> accountService.handle(command));
         }
@@ -281,13 +281,13 @@ class AccountServiceImplTest {
         @DisplayName("propagates archived account error from aggregate")
         void propagatesArchivedAccountError() {
             AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "200.00", "Bonus", "SALARY", Instant.now());
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "200.00", "Bonus", "SALARY", LocalDateTime.now());
             vn.pvk.financialledgerdemo.domain.event.AccountArchived archived =
-                    accountArchived(AGGREGATE_ID_1, Instant.now());
+                    accountArchived(AGGREGATE_ID_1, LocalDateTime.now());
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created, income, archived));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
-                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", Instant.now());
+                    AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", LocalDateTime.now());
 
             assertThrows(IllegalStateException.class, () -> accountService.handle(command));
         }
@@ -327,7 +327,7 @@ class AccountServiceImplTest {
         @DisplayName("deduplicates aggregate IDs from multiple events in same stream")
         void deduplicatesAggregateIds() {
             AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "100.00", "Bonus", "SALARY", Instant.now());
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "100.00", "Bonus", "SALARY", LocalDateTime.now());
             when(eventStore.loadAll()).thenReturn(List.of(created, income));
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created, income));
 
@@ -366,7 +366,7 @@ class AccountServiceImplTest {
             TransactionRecord record = new TransactionRecord(
                     txId, "INCOME", new BigDecimal("500.00"), "Salary",
                     new vn.pvk.financialledgerdemo.domain.valueobject.Category("SALARY"),
-                    Instant.parse("2025-01-15T10:00:00Z"), "ACTIVE", null);
+                    LocalDateTime.parse("2025-01-15T10:00:00"), "ACTIVE", null);
 
             TransactionItem item = TransactionItem.from(record);
 
@@ -375,7 +375,7 @@ class AccountServiceImplTest {
             assertEquals(new BigDecimal("500.00"), item.amount());
             assertEquals("Salary", item.description());
             assertEquals("SALARY", item.category());
-            assertEquals(Instant.parse("2025-01-15T10:00:00Z"), item.occurredAt());
+            assertEquals(LocalDateTime.parse("2025-01-15T10:00:00"), item.occurredAt());
             assertEquals("ACTIVE", item.status());
         }
     }
@@ -383,14 +383,14 @@ class AccountServiceImplTest {
     // ─── test helpers ──────────────────────────────────────────────────
 
     private static AccountCreated accountCreated(String aggregateId, String name, String type, String currency) {
-        return new AccountCreated(UUID.randomUUID(), aggregateId, "ACCOUNT", null, Instant.now(), name, type, currency, 1L);
+        return new AccountCreated(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), name, type, currency, 1L);
     }
 
-    private static IncomeRecorded incomeRecorded(String aggregateId, String txId, String amount, String desc, String cat, Instant txAt) {
-        return new IncomeRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", null, Instant.now(), txId, new BigDecimal(amount), desc, cat, txAt, 2L);
+    private static IncomeRecorded incomeRecorded(String aggregateId, String txId, String amount, String desc, String cat, LocalDateTime txAt) {
+        return new IncomeRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), txId, new BigDecimal(amount), desc, cat, txAt, 2L);
     }
 
-    private static vn.pvk.financialledgerdemo.domain.event.AccountArchived accountArchived(String aggregateId, Instant archivedAt) {
-        return new vn.pvk.financialledgerdemo.domain.event.AccountArchived(UUID.randomUUID(), aggregateId, "ACCOUNT", null, Instant.now(), archivedAt, 3L);
+    private static vn.pvk.financialledgerdemo.domain.event.AccountArchived accountArchived(String aggregateId, LocalDateTime archivedAt) {
+        return new vn.pvk.financialledgerdemo.domain.event.AccountArchived(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), archivedAt, 3L);
     }
 }

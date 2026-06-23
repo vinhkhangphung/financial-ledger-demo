@@ -1,6 +1,6 @@
 package vn.pvk.financialledgerdemo.infrastructure.model;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 public record StoredEvent(
@@ -14,6 +14,6 @@ public record StoredEvent(
         UUID correlationId,
         UUID causationId,
         String userId,
-        Instant occurredAt,
-        Instant recordedAt) {
+        LocalDateTime occurredAt,
+        LocalDateTime recordedAt) {
 }

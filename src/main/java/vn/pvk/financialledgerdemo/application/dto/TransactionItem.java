@@ -3,11 +3,11 @@ package vn.pvk.financialledgerdemo.application.dto;
 import vn.pvk.financialledgerdemo.domain.aggregate.TransactionRecord;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
 
 public record TransactionItem(String id, String type, BigDecimal amount,
                               String description, String category,
-                              Instant occurredAt, String status) {
+                              LocalDateTime occurredAt, String status) {
 
     public static TransactionItem from(TransactionRecord record) {
         return new TransactionItem(

@@ -4,7 +4,7 @@ import vn.pvk.financialledgerdemo.domain.aggregate.AccountAggregate;
 import vn.pvk.financialledgerdemo.domain.aggregate.TransactionRecord;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
 
 public record AccountSummary(String id, String name, String type, String currency,
                              BigDecimal balance, int transactionCount,
@@ -13,8 +13,8 @@ public record AccountSummary(String id, String name, String type, String currenc
     public static AccountSummary from(AccountAggregate aggregate) {
         String lastActivity = aggregate.getTransactions().values().stream()
                 .map(TransactionRecord::occurredAt)
-                .max(Instant::compareTo)
-                .map(Instant::toString)
+                .max(LocalDateTime::compareTo)
+                .map(LocalDateTime::toString)
                 .orElse(null);
         return new AccountSummary(
                 aggregate.getAccountId().value(),

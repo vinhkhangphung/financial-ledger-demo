@@ -11,7 +11,7 @@ import vn.pvk.financialledgerdemo.infrastructure.eventstore.JsonEventSerializer;
 import vn.pvk.financialledgerdemo.infrastructure.eventstore.OptimisticConcurrencyException;
 import vn.pvk.financialledgerdemo.infrastructure.model.StoredEvent;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,8 +34,8 @@ public class EventStoreImpl implements EventStore {
             rs.getObject("correlation_id", UUID.class),
             rs.getObject("causation_id", UUID.class),
             rs.getString("user_id"),
-            rs.getObject("occurred_at", Instant.class),
-            rs.getObject("recorded_at", Instant.class)
+            rs.getObject("occurred_at", LocalDateTime.class),
+            rs.getObject("recorded_at", LocalDateTime.class)
     );
 
     private static final String LOAD_STREAM_SQL = """
@@ -113,7 +113,7 @@ public class EventStoreImpl implements EventStore {
                     .addValue("version", nextVersion)
                     .addValue("payload", payload)
                     .addValue("occurredAt", event.occurredAt())
-                    .addValue("recordedAt", Instant.now());
+                    .addValue("recordedAt", LocalDateTime.now());
 
             jdbcTemplate.update(INSERT_EVENT_SQL, params);
         }
