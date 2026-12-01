@@ -19,6 +19,7 @@ import vn.pvk.financialledgerdemo.domain.event.AccountCreated;
 import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.event.ExpenseRecorded;
 import vn.pvk.financialledgerdemo.domain.event.IncomeRecorded;
+import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 import vn.pvk.financialledgerdemo.domain.valueobject.AccountId;
 import vn.pvk.financialledgerdemo.domain.valueobject.AccountType;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
@@ -30,6 +31,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,8 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -72,7 +74,7 @@ class AccountServiceImplTest {
         @DisplayName("loads stream and returns rehydrated aggregate with correct state")
         void returnsRehydratedAggregate() {
             AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(created));
 
             AccountAggregate aggregate = accountService.getAccount(AGGREGATE_ID_1);
 
@@ -88,7 +90,7 @@ class AccountServiceImplTest {
         @Test
         @DisplayName("returns empty aggregate when no events exist for stream")
         void returnsEmptyAggregateForEmptyStream() {
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of());
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded());
 
             AccountAggregate aggregate = accountService.getAccount(AGGREGATE_ID_1);
 
@@ -101,7 +103,7 @@ class AccountServiceImplTest {
     class HandleCreateAccount {
 
         @Test
-        @DisplayName("creates account aggregate, appends events with null expectedVersion, updates projection")
+        @DisplayName("creates account aggregate, appends events with zero expectedVersion, updates projection")
         void createsAccountSuccessfully() {
             CreateAccountCommand command = new CreateAccountCommand("Savings", "BANK", CURRENCY);
 
@@ -109,7 +111,7 @@ class AccountServiceImplTest {
 
             accountService.handle(command);
 
-            verify(eventStore).append(any(String.class), isNull(), eventsCaptor.capture());
+            verify(eventStore).append(any(String.class), eq(0L), eventsCaptor.capture());
             List<Event> capturedEvents = eventsCaptor.getValue();
             assertEquals(1, capturedEvents.size());
             assertInstanceOf(AccountCreated.class, capturedEvents.getFirst());
@@ -130,7 +132,7 @@ class AccountServiceImplTest {
 
             accountService.handle(command);
 
-            verify(eventStore).append(idCaptor.capture(), isNull(), anyList());
+            verify(eventStore).append(idCaptor.capture(), eq(0L), anyList());
             String aggregateId = idCaptor.getValue();
             assertNotNull(aggregateId);
             assertFalse(aggregateId.isBlank());
@@ -152,7 +154,7 @@ class AccountServiceImplTest {
             CreateAccountCommand command = new CreateAccountCommand("  ", "BANK", CURRENCY);
 
             assertThrows(IllegalArgumentException.class, () -> accountService.handle(command));
-            verify(eventStore, never()).append(any(), any(), anyList());
+            verify(eventStore, never()).append(any(), anyLong(), anyList());
             verify(projectionUpdater, never()).onEvent(any());
         }
 
@@ -179,7 +181,7 @@ class AccountServiceImplTest {
         @Test
         @DisplayName("positive amount routes to recordIncome and produces IncomeRecorded event")
         void positiveAmountRecordsIncome() {
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(createdEvent));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
                     AGGREGATE_ID_1, new BigDecimal("500.00"), "Salary", "SALARY", LocalDateTime.now());
@@ -204,7 +206,7 @@ class AccountServiceImplTest {
         @DisplayName("negative amount routes to recordExpense and produces ExpenseRecorded event")
         void negativeAmountRecordsExpense() {
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "500.00", "Deposit", "OTHER", LocalDateTime.now());
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent, income));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(createdEvent, income));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
                     AGGREGATE_ID_1, new BigDecimal("-200.00"), "Food", "FOOD", LocalDateTime.now());
@@ -228,20 +230,20 @@ class AccountServiceImplTest {
         @Test
         @DisplayName("zero amount throws IllegalArgumentException")
         void zeroAmountThrowsException() {
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(createdEvent));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
                     AGGREGATE_ID_1, BigDecimal.ZERO, "Desc", "FOOD", LocalDateTime.now());
 
             assertThrows(IllegalArgumentException.class, () -> accountService.handle(command));
-            verify(eventStore, never()).append(any(), any(), anyList());
+            verify(eventStore, never()).append(any(), anyLong(), anyList());
         }
 
         @Test
         @DisplayName("passes expectedVersion based on aggregate version after rehydration")
         void passesCorrectExpectedVersion() {
             AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(created));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
                     AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", LocalDateTime.now());
@@ -254,20 +256,20 @@ class AccountServiceImplTest {
         @Test
         @DisplayName("propagates insufficient balance exception from aggregate")
         void propagatesInsufficientBalanceError() {
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(createdEvent));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
                     AGGREGATE_ID_1, new BigDecimal("-500.00"), "Rent", "RENT", LocalDateTime.now());
 
             assertThrows(IllegalStateException.class, () -> accountService.handle(command));
-            verify(eventStore, never()).append(any(), any(), anyList());
+            verify(eventStore, never()).append(any(), anyLong(), anyList());
             verify(projectionUpdater, never()).onEvent(any());
         }
 
         @Test
         @DisplayName("propagates OptimisticConcurrencyException from event store")
         void propagatesOptimisticConcurrencyException() {
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(createdEvent));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(createdEvent));
             doThrow(new OptimisticConcurrencyException("Version mismatch"))
                     .when(eventStore).append(eq(AGGREGATE_ID_1), eq(1L), anyList());
 
@@ -284,7 +286,7 @@ class AccountServiceImplTest {
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "200.00", "Bonus", "SALARY", LocalDateTime.now());
             vn.pvk.financialledgerdemo.domain.event.AccountArchived archived =
                     accountArchived(AGGREGATE_ID_1, LocalDateTime.now());
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created, income, archived));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(created, income, archived));
 
             RecordBalanceChangeCommand command = new RecordBalanceChangeCommand(
                     AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", LocalDateTime.now());
@@ -300,7 +302,7 @@ class AccountServiceImplTest {
         @Test
         @DisplayName("returns empty list when no events exist")
         void returnsEmptyListWhenNoEvents() {
-            when(eventStore.loadAll()).thenReturn(List.of());
+            when(eventStore.loadAll()).thenReturn(recorded());
 
             List<AccountAggregate> accounts = accountService.getAllAccounts();
 
@@ -312,9 +314,9 @@ class AccountServiceImplTest {
         void returnsAllDistinctAggregates() {
             AccountCreated event1 = accountCreated(AGGREGATE_ID_1, "Account1", "BANK", CURRENCY);
             AccountCreated event2 = accountCreated(AGGREGATE_ID_2, "Account2", "CASH", "USD");
-            when(eventStore.loadAll()).thenReturn(List.of(event1, event2));
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(event1));
-            when(eventStore.loadStream(AGGREGATE_ID_2)).thenReturn(List.of(event2));
+            when(eventStore.loadAll()).thenReturn(recorded(event1, event2));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(event1));
+            when(eventStore.loadStream(AGGREGATE_ID_2)).thenReturn(recorded(event2));
 
             List<AccountAggregate> accounts = accountService.getAllAccounts();
 
@@ -328,8 +330,8 @@ class AccountServiceImplTest {
         void deduplicatesAggregateIds() {
             AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
             IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "100.00", "Bonus", "SALARY", LocalDateTime.now());
-            when(eventStore.loadAll()).thenReturn(List.of(created, income));
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created, income));
+            when(eventStore.loadAll()).thenReturn(recorded(created, income));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(created, income));
 
             List<AccountAggregate> accounts = accountService.getAllAccounts();
 
@@ -345,7 +347,7 @@ class AccountServiceImplTest {
         @DisplayName("AccountSummary.from maps all fields correctly")
         void accountSummaryFromAggregate() {
             AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(List.of(created));
+            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(created));
 
             AccountAggregate aggregate = accountService.getAccount(AGGREGATE_ID_1);
             AccountSummary summary = AccountSummary.from(aggregate);
@@ -382,15 +384,21 @@ class AccountServiceImplTest {
 
     // ─── test helpers ──────────────────────────────────────────────────
 
+    private static List<RecordedEvent> recorded(Event... events) {
+        return IntStream.range(0, events.length)
+                .mapToObj(index -> new RecordedEvent(events[index], index + 1L))
+                .toList();
+    }
+
     private static AccountCreated accountCreated(String aggregateId, String name, String type, String currency) {
-        return new AccountCreated(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), name, type, currency, 1L);
+        return new AccountCreated(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), name, type, currency);
     }
 
     private static IncomeRecorded incomeRecorded(String aggregateId, String txId, String amount, String desc, String cat, LocalDateTime txAt) {
-        return new IncomeRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), txId, new BigDecimal(amount), desc, cat, txAt, 2L);
+        return new IncomeRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), txId, new BigDecimal(amount), desc, cat, txAt);
     }
 
     private static vn.pvk.financialledgerdemo.domain.event.AccountArchived accountArchived(String aggregateId, LocalDateTime archivedAt) {
-        return new vn.pvk.financialledgerdemo.domain.event.AccountArchived(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), archivedAt, 3L);
+        return new vn.pvk.financialledgerdemo.domain.event.AccountArchived(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), archivedAt);
     }
 }

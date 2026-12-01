@@ -42,12 +42,10 @@ public interface Event {
     UUID eventId();
     String aggregateId();
     String aggregateType();
-    Long aggregateVersion();
 
     default String eventType() {
         return EVENT_TYPE.get(getClass());
     }
 
     LocalDateTime occurredAt();
-    Long version();
 }

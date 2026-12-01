@@ -7,10 +7,9 @@ public record TransactionCorrected(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
         LocalDateTime occurredAt,
         String originalTransactionId,
         String correctionTransactionId,
         String correctedFields,
-        LocalDateTime correctedAt, Long version) implements Event {
+        LocalDateTime correctedAt) implements Event {
 }

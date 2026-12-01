@@ -9,7 +9,7 @@ public record StoredEvent(
         String aggregateType,
         String eventType,
         int eventVersion,
-        long version,
+        long streamVersion,
         String payload,
         UUID correlationId,
         UUID causationId,

@@ -8,12 +8,11 @@ public record TransferRecorded(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
         LocalDateTime occurredAt,
         String transactionId,
         String fromAccountId,
         String toAccountId,
         BigDecimal amount,
         String description,
-        LocalDateTime transactionOccurredAt, Long version) implements Event {
+        LocalDateTime transactionOccurredAt) implements Event {
 }

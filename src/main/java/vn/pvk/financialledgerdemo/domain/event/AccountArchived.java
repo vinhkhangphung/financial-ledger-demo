@@ -7,7 +7,6 @@ public record AccountArchived(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
         LocalDateTime occurredAt,
-        LocalDateTime archivedAt, Long version) implements Event {
+        LocalDateTime archivedAt) implements Event {
 }

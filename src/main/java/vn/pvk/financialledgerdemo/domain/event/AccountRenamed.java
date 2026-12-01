@@ -7,8 +7,7 @@ public record AccountRenamed(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
         LocalDateTime occurredAt,
         String newName,
-        LocalDateTime changedAt, Long version) implements Event {
+        LocalDateTime changedAt) implements Event {
 }

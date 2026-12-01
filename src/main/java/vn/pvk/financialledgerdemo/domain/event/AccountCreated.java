@@ -7,9 +7,8 @@ public record AccountCreated(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
         LocalDateTime occurredAt,
         String name,
         String accountType,
-        String currency, Long version) implements Event {
+        String currency) implements Event {
 }

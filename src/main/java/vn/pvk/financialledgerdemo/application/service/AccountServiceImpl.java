@@ -10,6 +10,7 @@ import vn.pvk.financialledgerdemo.application.command.RecordBalanceChangeCommand
 import vn.pvk.financialledgerdemo.application.command.RenameAccountCommand;
 import vn.pvk.financialledgerdemo.domain.aggregate.AccountAggregate;
 import vn.pvk.financialledgerdemo.domain.event.Event;
+import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 import vn.pvk.financialledgerdemo.domain.valueobject.AccountId;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
 import vn.pvk.financialledgerdemo.infrastructure.projection.ProjectionUpdater;
@@ -31,7 +32,7 @@ public class AccountServiceImpl implements AccountService {
 
     @Override
     public AccountAggregate getAccount(String accountId) {
-        List<Event> events = eventStore.loadStream(accountId);
+        List<RecordedEvent> events = eventStore.loadStream(accountId);
         AccountAggregate accountAggregate = AccountAggregate.forRehydration();
         accountAggregate.rehydrate(events);
         return accountAggregate;
@@ -42,7 +43,7 @@ public class AccountServiceImpl implements AccountService {
         String accountId = AccountId.generate().value();
         AccountAggregate aggregate = AccountAggregate.forCreation();
         Event event = aggregate.createAccount(accountId, command.name(), command.type(), command.currency());
-        eventStore.append(accountId, null, List.of(event));
+        eventStore.append(accountId, 0, List.of(event));
         projectionUpdater.onEvent(event);
     }
 
@@ -88,9 +89,9 @@ public class AccountServiceImpl implements AccountService {
 
     @Override
     public List<AccountAggregate> getAllAccounts() {
-        List<Event> allEvents = eventStore.loadAll();
+        List<RecordedEvent> allEvents = eventStore.loadAll();
         var aggregateIds = allEvents.stream()
-                .map(Event::aggregateId)
+                .map(entry -> entry.event().aggregateId())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
         return aggregateIds.stream()

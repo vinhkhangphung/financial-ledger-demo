@@ -6,8 +6,11 @@ import org.junit.jupiter.api.Test;
 import vn.pvk.financialledgerdemo.domain.event.AccountArchived;
 import vn.pvk.financialledgerdemo.domain.event.AccountCreated;
 import vn.pvk.financialledgerdemo.domain.event.AccountRenamed;
+import vn.pvk.financialledgerdemo.domain.event.AutoDiscoveredEvent;
+import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.event.ExpenseRecorded;
 import vn.pvk.financialledgerdemo.domain.event.IncomeRecorded;
+import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 import vn.pvk.financialledgerdemo.domain.event.TransactionCategorized;
 import vn.pvk.financialledgerdemo.domain.event.TransactionCorrected;
 import vn.pvk.financialledgerdemo.domain.event.TransferRecorded;
@@ -20,6 +23,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -139,9 +143,9 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates accountId from AccountCreated event — does not regenerate")
         void accountIdComesFromEventStoreNotRegenerated() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Test", "BANK", "USD", 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Test", "BANK", "USD");
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created));
+            aggregate.rehydrate(recorded(created));
 
             assertEquals(new AccountId(AGGREGATE_ID), aggregate.getAccountId());
             assertEquals("Test", aggregate.getName());
@@ -151,9 +155,9 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates single AccountCreated event")
         void rehydratesAccountCreated() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created));
+            aggregate.rehydrate(recorded(created));
 
             assertEquals(new AccountId(AGGREGATE_ID), aggregate.getAccountId());
             assertEquals("Checking", aggregate.getName());
@@ -166,10 +170,10 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates AccountCreated + IncomeRecorded -> correct balance")
         void rehydratesCreateAndIncome() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now(), 2L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now());
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, income));
+            aggregate.rehydrate(recorded(created, income));
 
             assertEquals(new BigDecimal("500.00"), aggregate.getBalance());
             assertEquals(1, aggregate.getTransactions().size());
@@ -180,11 +184,11 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates AccountCreated + ExpenseRecorded -> correct balance")
         void rehydratesCreateAndExpense() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now(), 2L);
-            ExpenseRecorded expense = expenseRecorded(AGGREGATE_ID, TX_2, "200.00", "Food", "FOOD", LocalDateTime.now(), 3L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now());
+            ExpenseRecorded expense = expenseRecorded(AGGREGATE_ID, TX_2, "200.00", "Food", "FOOD", LocalDateTime.now());
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, income, expense));
+            aggregate.rehydrate(recorded(created, income, expense));
 
             assertEquals(new BigDecimal("300.00"), aggregate.getBalance());
             assertEquals(2, aggregate.getTransactions().size());
@@ -193,10 +197,10 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates AccountRenamed")
         void rehydratesRename() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Old", "BANK", CURRENCY_VND, 1L);
-            AccountRenamed renamed = accountRenamed(AGGREGATE_ID, "New", 2L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Old", "BANK", CURRENCY_VND);
+            AccountRenamed renamed = accountRenamed(AGGREGATE_ID, "New");
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, renamed));
+            aggregate.rehydrate(recorded(created, renamed));
 
             assertEquals("New", aggregate.getName());
         }
@@ -204,10 +208,10 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates AccountArchived")
         void rehydratesArchive() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            AccountArchived archived = accountArchived(AGGREGATE_ID, 2L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            AccountArchived archived = accountArchived(AGGREGATE_ID);
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, archived));
+            aggregate.rehydrate(recorded(created, archived));
 
             assertTrue(aggregate.isArchived());
         }
@@ -215,11 +219,11 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransactionCategorized")
         void rehydratesCategorize() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now(), 2L);
-            TransactionCategorized categorized = transactionCategorized(AGGREGATE_ID, TX_1, "BONUS", 3L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now());
+            TransactionCategorized categorized = transactionCategorized(AGGREGATE_ID, TX_1, "BONUS");
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, income, categorized));
+            aggregate.rehydrate(recorded(created, income, categorized));
 
             assertEquals(new Category("BONUS"), aggregate.getTransactions().get(new TransactionId(TX_1)).category());
         }
@@ -227,11 +231,11 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransactionCorrected")
         void rehydratesCorrect() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now(), 2L);
-            TransactionCorrected corrected = transactionCorrected(AGGREGATE_ID, TX_1, TX_2, "{\"amount\":\"600\"}", 3L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Salary", "SALARY", LocalDateTime.now());
+            TransactionCorrected corrected = transactionCorrected(AGGREGATE_ID, TX_1, TX_2, "{\"amount\":\"600\"}");
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, income, corrected));
+            aggregate.rehydrate(recorded(created, income, corrected));
 
             assertEquals("CORRECTED", aggregate.getTransactions().get(new TransactionId(TX_1)).status());
             assertTrue(aggregate.getTransactions().containsKey(new TransactionId(TX_2)));
@@ -243,12 +247,12 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransferRecorded — source side")
         void rehydratesTransferSource() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Deposit", "OTHER", LocalDateTime.now(), 2L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "500.00", "Deposit", "OTHER", LocalDateTime.now());
             TransferRecorded transfer = transferRecorded(AGGREGATE_ID, TX_2,
-                    AGGREGATE_ID, "dest-account", "200.00", "Transfer out", LocalDateTime.now(), 3L);
+                    AGGREGATE_ID, "dest-account", "200.00", "Transfer out", LocalDateTime.now());
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, income, transfer));
+            aggregate.rehydrate(recorded(created, income, transfer));
 
             assertEquals(new BigDecimal("300.00"), aggregate.getBalance());
             TransactionRecord record = aggregate.getTransactions().get(new TransactionId(TX_2));
@@ -258,11 +262,11 @@ class AccountAggregateTest {
         @Test
         @DisplayName("rehydrates TransferRecorded — destination side")
         void rehydratesTransferDestination() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Savings", "BANK", CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Savings", "BANK", CURRENCY_VND);
             TransferRecorded transfer = transferRecorded(AGGREGATE_ID, TX_2,
-                    "source-account", AGGREGATE_ID, "200.00", "Transfer in", LocalDateTime.now(), 2L);
+                    "source-account", AGGREGATE_ID, "200.00", "Transfer in", LocalDateTime.now());
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, transfer));
+            aggregate.rehydrate(recorded(created, transfer));
 
             assertEquals(new BigDecimal("200.00"), aggregate.getBalance());
             TransactionRecord record = aggregate.getTransactions().get(new TransactionId(TX_2));
@@ -273,7 +277,7 @@ class AccountAggregateTest {
         @DisplayName("rehydrating empty list does not throw and version stays 0")
         void rehydratingEmptyListIsSafe() {
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of());
+            aggregate.rehydrate(recorded());
             assertEquals(0L, aggregate.getVersion());
             assertNull(aggregate.getAccountId());
         }
@@ -281,13 +285,13 @@ class AccountAggregateTest {
         @Test
         @DisplayName("version set to count of replayed events after rehydration")
         void versionMatchesHighestEventVersion() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "100", "d", "FOOD", LocalDateTime.now(), 2L);
-            ExpenseRecorded expense = expenseRecorded(AGGREGATE_ID, TX_2, "50", "d", "FOOD", LocalDateTime.now(), 3L);
-            AccountRenamed renamed = accountRenamed(AGGREGATE_ID, "NewName", 4L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "100", "d", "FOOD", LocalDateTime.now());
+            ExpenseRecorded expense = expenseRecorded(AGGREGATE_ID, TX_2, "50", "d", "FOOD", LocalDateTime.now());
+            AccountRenamed renamed = accountRenamed(AGGREGATE_ID, "NewName");
 
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created, income, expense, renamed));
+            aggregate.rehydrate(recorded(created, income, expense, renamed));
 
             assertEquals(4L, aggregate.getVersion());
         }
@@ -303,24 +307,78 @@ class AccountAggregateTest {
         @Test
         @DisplayName("throws when attempting to create an already-created aggregate via rehydration")
         void throwsOnDuplicateAccountCreated() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
-            AccountCreated duplicate = accountCreated(AGGREGATE_ID, "Duplicate", "CASH", "USD", 2L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            AccountCreated duplicate = accountCreated(AGGREGATE_ID, "Duplicate", "CASH", "USD");
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created));
-
-            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(List.of(created, duplicate)));
+            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(recorded(created, duplicate)));
         }
 
         @Test
         @DisplayName("throws when TransferRecorded involves neither source nor dest matching this account")
         void throwsOnTransferNotInvolvingThisAccount() {
-            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND, 1L);
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
             TransferRecorded transfer = transferRecorded(AGGREGATE_ID, TX_2,
-                    "other-account-1", "other-account-2", "200.00", "Wire", LocalDateTime.now(), 2L);
+                    "other-account-1", "other-account-2", "200.00", "Wire", LocalDateTime.now());
             AccountAggregate aggregate = AccountAggregate.forRehydration();
-            aggregate.rehydrate(List.of(created));
+            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(recorded(created, transfer)));
+        }
 
-            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(List.of(created, transfer)));
+        @Test
+        void rejectsMissingOrReorderedStreamVersionsBeforeMutation() {
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            AccountRenamed renamed = accountRenamed(AGGREGATE_ID, "New");
+            AccountAggregate missingVersion = AccountAggregate.forRehydration();
+            AccountAggregate reordered = AccountAggregate.forRehydration();
+
+            assertThrows(IllegalStateException.class, () -> missingVersion.rehydrate(List.of(
+                    new RecordedEvent(created, 1), new RecordedEvent(renamed, 3))));
+            assertThrows(IllegalStateException.class, () -> reordered.rehydrate(List.of(
+                    new RecordedEvent(created, 2), new RecordedEvent(renamed, 1))));
+            assertNull(missingVersion.getAccountId());
+            assertEquals(0L, missingVersion.getVersion());
+            assertNull(reordered.getAccountId());
+        }
+
+        @Test
+        void rejectsMixedAggregateIdsBeforeMutation() {
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            AccountRenamed renamed = accountRenamed("another-account", "New");
+            AccountAggregate aggregate = AccountAggregate.forRehydration();
+
+            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(recorded(created, renamed)));
+            assertNull(aggregate.getAccountId());
+        }
+
+        @Test
+        void rejectsUnknownEventAndEventBeforeCreation() {
+            AccountAggregate unknown = AccountAggregate.forRehydration();
+            AccountAggregate noCreation = AccountAggregate.forRehydration();
+            Event other = new AutoDiscoveredEvent(UUID.randomUUID(), AGGREGATE_ID, "ACCOUNT", LocalDateTime.now());
+
+            assertThrows(IllegalStateException.class, () -> unknown.rehydrate(recorded(other)));
+            assertThrows(IllegalStateException.class, () -> noCreation.rehydrate(
+                    recorded(accountRenamed(AGGREGATE_ID, "New"))));
+        }
+
+        @Test
+        void replayUsesCorrectionTimestampAndProducesIdenticalState() {
+            LocalDateTime correctedAt = LocalDateTime.parse("2025-02-03T04:05:06");
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
+            IncomeRecorded income = incomeRecorded(AGGREGATE_ID, TX_1, "100", "Salary", "SALARY", correctedAt);
+            TransactionCorrected corrected = new TransactionCorrected(
+                    UUID.randomUUID(), AGGREGATE_ID, "ACCOUNT", correctedAt,
+                    TX_1, TX_2, "{\"amount\":\"120\"}", correctedAt);
+            List<RecordedEvent> stream = recorded(created, income, corrected);
+            AccountAggregate first = AccountAggregate.forRehydration();
+            AccountAggregate second = AccountAggregate.forRehydration();
+
+            first.rehydrate(stream);
+            second.rehydrate(stream);
+
+            assertEquals(correctedAt, first.getTransactions().get(new TransactionId(TX_2)).occurredAt());
+            assertEquals(first.getTransactions(), second.getTransactions());
+            assertEquals(first.getBalance(), second.getBalance());
+            assertEquals(3L, first.getVersion());
         }
     }
 
@@ -718,6 +776,12 @@ class AccountAggregateTest {
 
     // ─── helpers ──────────────────────────────────────────────────────
 
+    private static List<RecordedEvent> recorded(Event... events) {
+        return IntStream.range(0, events.length)
+                .mapToObj(index -> new RecordedEvent(events[index], index + 1L))
+                .toList();
+    }
+
     private static AccountAggregate newAggregate() {
         AccountAggregate aggregate = AccountAggregate.forCreation();
         aggregate.createAccount(AGGREGATE_ID, "Checking", "BANK", CURRENCY_VND);
@@ -731,35 +795,35 @@ class AccountAggregateTest {
         return aggregate;
     }
 
-    private static AccountCreated accountCreated(String aggregateId, String name, String type, String currency, Long version) {
-        return new AccountCreated(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), name, type, currency, version);
+    private static AccountCreated accountCreated(String aggregateId, String name, String type, String currency) {
+        return new AccountCreated(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), name, type, currency);
     }
 
-    private static AccountRenamed accountRenamed(String aggregateId, String newName, Long version) {
-        return new AccountRenamed(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), newName, LocalDateTime.now(), version);
+    private static AccountRenamed accountRenamed(String aggregateId, String newName) {
+        return new AccountRenamed(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), newName, LocalDateTime.now());
     }
 
-    private static AccountArchived accountArchived(String aggregateId, Long version) {
-        return new AccountArchived(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), LocalDateTime.now(), version);
+    private static AccountArchived accountArchived(String aggregateId) {
+        return new AccountArchived(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), LocalDateTime.now());
     }
 
-    private static IncomeRecorded incomeRecorded(String aggregateId, String txId, String amount, String desc, String cat, LocalDateTime txAt, Long version) {
-        return new IncomeRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), txId, new BigDecimal(amount), desc, cat, txAt, version);
+    private static IncomeRecorded incomeRecorded(String aggregateId, String txId, String amount, String desc, String cat, LocalDateTime txAt) {
+        return new IncomeRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), txId, new BigDecimal(amount), desc, cat, txAt);
     }
 
-    private static ExpenseRecorded expenseRecorded(String aggregateId, String txId, String amount, String desc, String cat, LocalDateTime txAt, Long version) {
-        return new ExpenseRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), txId, new BigDecimal(amount), desc, cat, txAt, version);
+    private static ExpenseRecorded expenseRecorded(String aggregateId, String txId, String amount, String desc, String cat, LocalDateTime txAt) {
+        return new ExpenseRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), txId, new BigDecimal(amount), desc, cat, txAt);
     }
 
-    private static TransferRecorded transferRecorded(String aggregateId, String txId, String fromId, String toId, String amount, String desc, LocalDateTime txAt, Long version) {
-        return new TransferRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), txId, fromId, toId, new BigDecimal(amount), desc, txAt, version);
+    private static TransferRecorded transferRecorded(String aggregateId, String txId, String fromId, String toId, String amount, String desc, LocalDateTime txAt) {
+        return new TransferRecorded(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), txId, fromId, toId, new BigDecimal(amount), desc, txAt);
     }
 
-    private static TransactionCategorized transactionCategorized(String aggregateId, String txId, String category, Long version) {
-        return new TransactionCategorized(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), txId, category, LocalDateTime.now(), version);
+    private static TransactionCategorized transactionCategorized(String aggregateId, String txId, String category) {
+        return new TransactionCategorized(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), txId, category, LocalDateTime.now());
     }
 
-    private static TransactionCorrected transactionCorrected(String aggregateId, String origTxId, String corrTxId, String fields, Long version) {
-        return new TransactionCorrected(UUID.randomUUID(), aggregateId, "ACCOUNT", null, LocalDateTime.now(), origTxId, corrTxId, fields, LocalDateTime.now(), version);
+    private static TransactionCorrected transactionCorrected(String aggregateId, String origTxId, String corrTxId, String fields) {
+        return new TransactionCorrected(UUID.randomUUID(), aggregateId, "ACCOUNT", LocalDateTime.now(), origTxId, corrTxId, fields, LocalDateTime.now());
     }
 }

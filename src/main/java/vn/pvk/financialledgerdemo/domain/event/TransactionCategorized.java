@@ -7,9 +7,8 @@ public record TransactionCategorized(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
         LocalDateTime occurredAt,
         String transactionId,
         String category,
-        LocalDateTime changedAt, Long version) implements Event {
+        LocalDateTime changedAt) implements Event {
 }

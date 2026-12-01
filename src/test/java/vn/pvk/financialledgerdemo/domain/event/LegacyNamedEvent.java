@@ -7,9 +7,7 @@ public record LegacyNamedEvent(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
-        LocalDateTime occurredAt,
-        Long version) implements Event {
+        LocalDateTime occurredAt) implements Event {
 
     public static final String EVENT_TYPE = "LegacyName";
 }

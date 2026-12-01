@@ -12,7 +12,7 @@ class EventTypeResolverTest {
         assertEquals(AutoDiscoveredEvent.class, EventTypeResolver.resolve("AutoDiscoveredEvent"));
         assertEquals(AccountCreated.class, EventTypeResolver.resolve("AccountCreated"));
         assertEquals(TransactionCorrected.class, EventTypeResolver.resolve("TransactionCorrected"));
-        assertEquals("AutoDiscoveredEvent", new AutoDiscoveredEvent(null, null, null, null, null, null).eventType());
+        assertEquals("AutoDiscoveredEvent", new AutoDiscoveredEvent(null, null, null, null).eventType());
         assertEquals("AccountCreated", Event.EVENT_TYPE.get(AccountCreated.class));
     }
 
@@ -20,7 +20,7 @@ class EventTypeResolverTest {
     void usesExplicitTypeOverride() {
         assertEquals(LegacyNamedEvent.class, EventTypeResolver.resolve("LegacyName"));
         assertThrows(IllegalArgumentException.class, () -> EventTypeResolver.resolve("LegacyNamedEvent"));
-        assertEquals("LegacyName", new LegacyNamedEvent(null, null, null, null, null, null).eventType());
+        assertEquals("LegacyName", new LegacyNamedEvent(null, null, null, null).eventType());
     }
 
     @Test

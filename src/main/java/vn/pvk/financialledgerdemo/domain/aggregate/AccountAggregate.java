@@ -1,7 +1,7 @@
 package vn.pvk.financialledgerdemo.domain.aggregate;
 
 import lombok.Getter;
-import vn.pvk.financialledgerdemo.domain.aggregate.eventhandler.EventHandlerRegistry;
+import vn.pvk.financialledgerdemo.domain.aggregate.eventhandler.EventSourcingHandler;
 import vn.pvk.financialledgerdemo.domain.event.AccountArchived;
 import vn.pvk.financialledgerdemo.domain.event.AccountCreated;
 import vn.pvk.financialledgerdemo.domain.event.AccountRenamed;
@@ -56,12 +56,10 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 aggregateId,
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
                 name,
                 type.name(),
-                currency,
-                null
+                currency
         );
         apply(event);
         return event;
@@ -79,11 +77,9 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
                 newName,
-                LocalDateTime.now(),
-                null
+                LocalDateTime.now()
         );
         apply(event);
         return event;
@@ -97,10 +93,8 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
-                LocalDateTime.now(),
-                null
+                LocalDateTime.now()
         );
         apply(event);
         return event;
@@ -114,14 +108,12 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
                 transactionId,
                 amount,
                 description,
                 category,
-                occurredAt,
-                null
+                occurredAt
         );
         apply(event);
         return event;
@@ -139,14 +131,12 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
                 transactionId,
                 amount,
                 description,
                 category,
-                occurredAt,
-                null
+                occurredAt
         );
         apply(event);
         return event;
@@ -172,15 +162,13 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
                 transactionId,
                 accountId.value(),
                 toAccountId,
                 amount,
                 description,
-                occurredAt,
-                null
+                occurredAt
         );
         apply(event);
         return event;
@@ -203,12 +191,10 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
                 transactionId,
                 category,
-                LocalDateTime.now(),
-                null
+                LocalDateTime.now()
         );
         apply(event);
         return event;
@@ -229,13 +215,11 @@ public final class AccountAggregate extends BaseAggregate {
                 UUID.randomUUID(),
                 accountId.value(),
                 AGGREGATE_TYPE,
-                null,
                 LocalDateTime.now(),
                 originalTransactionId,
                 correctionTransactionId,
                 correctedFields,
-                LocalDateTime.now(),
-                null
+                LocalDateTime.now()
         );
         apply(event);
         return event;
@@ -243,18 +227,7 @@ public final class AccountAggregate extends BaseAggregate {
 
     // ─── event handlers ───────────────────────────────────────────────
 
-    @Override
-    protected void registerHandlers(EventHandlerRegistry registry) {
-        registry.register(AccountCreated.class, this::onAccountCreated);
-        registry.register(AccountArchived.class, this::onAccountArchived);
-        registry.register(AccountRenamed.class, this::onAccountRenamed);
-        registry.register(ExpenseRecorded.class, this::onExpenseRecorded);
-        registry.register(IncomeRecorded.class, this::onIncomeRecorded);
-        registry.register(TransactionCategorized.class, this::onTransactionCategorized);
-        registry.register(TransactionCorrected.class, this::onTransactionCorrected);
-        registry.register(TransferRecorded.class, this::onTransferRecorded);
-    }
-
+    @EventSourcingHandler
     private void onAccountCreated(AccountCreated event) {
         if (accountId != null) {
             throw new IllegalStateException("Account " + accountId.value() + " is already created");
@@ -268,15 +241,21 @@ public final class AccountAggregate extends BaseAggregate {
         this.transactions = new LinkedHashMap<>();
     }
 
+    @EventSourcingHandler
     private void onAccountRenamed(AccountRenamed event) {
+        assertCreated();
         this.name = event.newName();
     }
 
+    @EventSourcingHandler
     private void onAccountArchived(AccountArchived event) {
+        assertCreated();
         this.archived = true;
     }
 
+    @EventSourcingHandler
     private void onExpenseRecorded(ExpenseRecorded event) {
+        assertCreated();
         this.balance = this.balance.subtract(event.amount());
         this.transactions.put(
                 new TransactionId(event.transactionId()),
@@ -293,7 +272,9 @@ public final class AccountAggregate extends BaseAggregate {
         );
     }
 
+    @EventSourcingHandler
     private void onIncomeRecorded(IncomeRecorded event) {
+        assertCreated();
         this.balance = this.balance.add(event.amount());
         this.transactions.put(
                 new TransactionId(event.transactionId()),
@@ -310,7 +291,9 @@ public final class AccountAggregate extends BaseAggregate {
         );
     }
 
+    @EventSourcingHandler
     private void onTransactionCategorized(TransactionCategorized event) {
+        assertCreated();
         TransactionId txId = new TransactionId(event.transactionId());
         TransactionRecord existing = this.transactions.get(txId);
         if (existing == null) {
@@ -328,7 +311,9 @@ public final class AccountAggregate extends BaseAggregate {
         ));
     }
 
+    @EventSourcingHandler
     private void onTransactionCorrected(TransactionCorrected event) {
+        assertCreated();
         TransactionId originalTxId = new TransactionId(event.originalTransactionId());
         TransactionRecord existing = this.transactions.get(originalTxId);
         if (existing == null) {
@@ -352,13 +337,15 @@ public final class AccountAggregate extends BaseAggregate {
                 BigDecimal.ZERO,
                 event.correctedFields(),
                 existing.category(),
-                LocalDateTime.now(),
+                event.correctedAt(),
                 "CORRECTION",
                 originalTxId
         ));
     }
 
+    @EventSourcingHandler
     private void onTransferRecorded(TransferRecorded event) {
+        assertCreated();
         String ownId = this.accountId.value();
         boolean isSource = ownId.equals(event.fromAccountId());
         boolean isDest = ownId.equals(event.toAccountId());
@@ -387,6 +374,12 @@ public final class AccountAggregate extends BaseAggregate {
     }
 
     // ─── guards ───────────────────────────────────────────────────────
+
+    private void assertCreated() {
+        if (accountId == null) {
+            throw new IllegalStateException("AccountCreated must be the first event");
+        }
+    }
 
     private void assertNotArchived() {
         if (archived) {

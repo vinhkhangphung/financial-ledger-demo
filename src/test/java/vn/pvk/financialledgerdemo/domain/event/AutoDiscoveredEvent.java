@@ -7,8 +7,6 @@ public record AutoDiscoveredEvent(
         UUID eventId,
         String aggregateId,
         String aggregateType,
-        Long aggregateVersion,
-        LocalDateTime occurredAt,
-        Long version) implements Event {
+        LocalDateTime occurredAt) implements Event {
 
 }
