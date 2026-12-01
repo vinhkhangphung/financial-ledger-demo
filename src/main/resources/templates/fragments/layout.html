@@ -10,11 +10,8 @@
     <nav th:fragment="navbar" class="navbar">
         <div class="nav-brand">Financial Ledger</div>
         <ul class="nav-links">
-            <li><a th:href="@{/}" class="nav-link">Dashboard</a></li>
             <li><a th:href="@{/accounts}" class="nav-link">Accounts</a></li>
-            <li><a href="#" class="nav-link">Transactions</a></li>
-            <li><a href="#" class="nav-link">Reports</a></li>
-            <li><a href="#" class="nav-link">Admin</a></li>
+            <li><a th:href="@{/transactions}" class="nav-link">Add Transaction</a></li>
         </ul>
     </nav>
 

@@ -11,9 +11,6 @@ public record StoredEvent(
         int eventVersion,
         long streamVersion,
         String payload,
-        UUID correlationId,
-        UUID causationId,
-        String userId,
         LocalDateTime occurredAt,
         LocalDateTime recordedAt) {
 }

@@ -34,9 +34,6 @@ public class EventStoreImpl implements EventStore {
             rs.getInt("event_version"),
             rs.getLong("stream_version"),
             rs.getString("payload"),
-            rs.getObject("correlation_id", UUID.class),
-            rs.getObject("causation_id", UUID.class),
-            rs.getString("user_id"),
             rs.getObject("occurred_at", LocalDateTime.class),
             rs.getObject("recorded_at", LocalDateTime.class)
     );

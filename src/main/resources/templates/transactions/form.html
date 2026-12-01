@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head}"></head>
+<body>
+<div th:replace="~{fragments/layout :: navbar}"></div>
+
+<main class="container">
+    <div class="page-header">
+        <h1 th:text="${pageTitle}">Record Transaction</h1>
+    </div>
+
+    <div class="transaction-tabs">
+        <a th:href="@{/transactions/new-income(accountId=${form.accountId()})}" th:classappend="${kind == 'income'} ? ' btn-primary' : ''"
+           class="btn">Income</a>
+        <a th:href="@{/transactions/new-expense(accountId=${form.accountId()})}" th:classappend="${kind == 'expense'} ? ' btn-primary' : ''"
+           class="btn">Expense</a>
+    </div>
+
+    <div th:if="${accounts.isEmpty()}" class="empty-state">
+        <p>No active accounts are available.</p>
+        <a th:href="@{/accounts/new}" class="btn btn-primary">Create an account</a>
+    </div>
+
+    <form th:unless="${accounts.isEmpty()}" th:action="@{/transactions/{kind}(kind=${kind})}"
+          method="post" th:object="${form}" class="form">
+        <div class="form-group">
+            <label for="accountId">Account</label>
+            <select id="accountId" th:field="*{accountId}" class="form-control" required>
+                <option value="">-- Select Account --</option>
+                <option th:each="account : ${accounts}" th:value="${account.id()}"
+                        th:text="${account.name() + ' (' + account.currency() + ')'}">Account</option>
+            </select>
+            <span th:if="${#fields.hasErrors('accountId')}" th:errors="*{accountId}" class="field-error"></span>
+        </div>
+
+        <div class="form-group">
+            <label for="amount">Amount</label>
+            <input id="amount" type="number" th:field="*{amount}" class="form-control"
+                   min="0" step="any" placeholder="Enter a positive amount" required>
+            <span th:if="${#fields.hasErrors('amount')}" th:errors="*{amount}" class="field-error"></span>
+        </div>
+
+        <div class="form-group">
+            <label for="description">Description</label>
+            <input id="description" type="text" th:field="*{description}" class="form-control"
+                   maxlength="500" required>
+            <span th:if="${#fields.hasErrors('description')}" th:errors="*{description}" class="field-error"></span>
+        </div>
+
+        <div class="form-group">
+            <label for="category">Category</label>
+            <select id="category" th:field="*{category}" class="form-control" required>
+                <option value="">-- Select Category --</option>
+                <option th:each="category : ${categories}" th:value="${category}"
+                        th:text="${category}">Category</option>
+            </select>
+            <span th:if="${#fields.hasErrors('category')}" th:errors="*{category}" class="field-error"></span>
+        </div>
+
+        <div class="form-group">
+            <label for="occurredAt">Date and time</label>
+            <input id="occurredAt" type="datetime-local" th:field="*{occurredAt}"
+                   class="form-control" required>
+            <span th:if="${#fields.hasErrors('occurredAt')}" th:errors="*{occurredAt}" class="field-error"></span>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" th:text="${pageTitle}">Record Transaction</button>
+            <a th:href="@{/accounts}" class="btn">Cancel</a>
+        </div>
+    </form>
+</main>
+</body>
+</html>

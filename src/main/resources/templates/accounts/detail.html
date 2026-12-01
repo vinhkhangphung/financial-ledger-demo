@@ -32,6 +32,9 @@
     </div>
 
     <div th:unless="${account.archived()}" class="detail-actions">
+        <a th:href="@{/transactions/new-income(accountId=${account.id()})}" class="btn btn-primary">Record Income</a>
+        <a th:href="@{/transactions/new-expense(accountId=${account.id()})}" class="btn">Record Expense</a>
+
         <form th:action="@{/accounts/{id}/rename(id=${account.id()})}"
               method="post"
               th:object="${renameCommand}"

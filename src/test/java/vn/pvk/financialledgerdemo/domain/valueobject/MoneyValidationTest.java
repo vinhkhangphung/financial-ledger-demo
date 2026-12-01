@@ -1,46 +1,43 @@
 package vn.pvk.financialledgerdemo.domain.valueobject;
 
-import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest
-@ActiveProfiles("aspectj")
 class MoneyValidationTest {
 
     @Test
-    void shouldRejectNegativeAmountViaValidatable() {
-        assertThatThrownBy(() -> new Money(new BigDecimal("-1.00"), "USD"))
-                .isInstanceOf(ConstraintViolationException.class)
-                .hasMessageContaining("must be greater than 0");
+    void rejectsNullZeroAndNegativeAmounts() {
+        for (BigDecimal amount : new BigDecimal[]{null, BigDecimal.ZERO, new BigDecimal("-1.00")}) {
+            assertThatThrownBy(() -> new Money(amount, "USD"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Money amount must be positive");
+        }
     }
 
     @Test
-    void shouldRejectNullCurrencyViaValidatable() {
-        assertThatThrownBy(() -> new Money(new BigDecimal("50.00"), null))
-                .isInstanceOf(ConstraintViolationException.class);
+    void rejectsNullAndBlankCurrencies() {
+        for (String currency : new String[]{null, "", "   "}) {
+            assertThatThrownBy(() -> new Money(new BigDecimal("50.00"), currency))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Money currency must not be blank");
+        }
     }
 
     @Test
-    void shouldRejectMultipleViolationsViaValidatable() {
-        assertThatThrownBy(() -> new Money(new BigDecimal("-5.00"), null))
-                .isInstanceOf(ConstraintViolationException.class);
+    void factoryRejectsNullAmountWithoutNullPointerException() {
+        assertThatThrownBy(() -> Money.of(null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Money amount must be positive");
     }
 
     @Test
-    void shouldAllowValidMoneyViaValidatable() {
+    void allowsValidMoneyAndFactoryResult() {
         assertThatCode(() -> new Money(new BigDecimal("100.00"), "USD"))
                 .doesNotThrowAnyException();
-    }
-
-    @Test
-    void shouldAllowFactoryMethodResultViaValidatable() {
         assertThatCode(() -> Money.of(new BigDecimal("200.00")))
                 .doesNotThrowAnyException();
     }
