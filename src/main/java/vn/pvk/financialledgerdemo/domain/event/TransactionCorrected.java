@@ -13,11 +13,4 @@ public record TransactionCorrected(
         String correctionTransactionId,
         String correctedFields,
         LocalDateTime correctedAt, Long version) implements Event {
-
-    public static final String EVENT_TYPE = "TransactionCorrected";
-
-    @Override
-    public String eventType() {
-        return EVENT_TYPE;
-    }
 }

@@ -15,11 +15,4 @@ public record IncomeRecorded(
         String description,
         String category,
         LocalDateTime transactionOccurredAt, Long version) implements Event {
-
-    public static final String EVENT_TYPE = "IncomeRecorded";
-
-    @Override
-    public String eventType() {
-        return EVENT_TYPE;
-    }
 }

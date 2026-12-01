@@ -12,11 +12,4 @@ public record AccountCreated(
         String name,
         String accountType,
         String currency, Long version) implements Event {
-
-    public static final String EVENT_TYPE = "AccountCreated";
-
-    @Override
-    public String eventType() {
-        return EVENT_TYPE;
-    }
 }

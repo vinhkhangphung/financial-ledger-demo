@@ -12,11 +12,4 @@ public record TransactionCategorized(
         String transactionId,
         String category,
         LocalDateTime changedAt, Long version) implements Event {
-
-    public static final String EVENT_TYPE = "TransactionCategorized";
-
-    @Override
-    public String eventType() {
-        return EVENT_TYPE;
-    }
 }

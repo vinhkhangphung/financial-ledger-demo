@@ -10,11 +10,4 @@ public record AccountArchived(
         Long aggregateVersion,
         LocalDateTime occurredAt,
         LocalDateTime archivedAt, Long version) implements Event {
-
-    public static final String EVENT_TYPE = "AccountArchived";
-
-    @Override
-    public String eventType() {
-        return EVENT_TYPE;
-    }
 }

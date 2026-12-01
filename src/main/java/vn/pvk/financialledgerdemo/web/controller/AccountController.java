@@ -3,9 +3,11 @@ package vn.pvk.financialledgerdemo.web.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.validator.constraints.UUID;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,6 +29,7 @@ import java.util.List;
 @RequestMapping("/accounts")
 @RequiredArgsConstructor
 @Slf4j
+@Validated
 public class AccountController {
 
     private final AccountService accountService;
@@ -64,7 +67,7 @@ public class AccountController {
     }
 
     @GetMapping("/{id}")
-    public String detail(@PathVariable String id, Model model) {
+    public String detail(@PathVariable @UUID String id, Model model) {
         AccountAggregate aggregate = accountService.getAccount(id);
         if (aggregate.getAccountId() == null) {
             throw new IllegalArgumentException("Account not found: " + id);

@@ -16,11 +16,4 @@ public record TransferRecorded(
         BigDecimal amount,
         String description,
         LocalDateTime transactionOccurredAt, Long version) implements Event {
-
-    public static final String EVENT_TYPE = "TransferRecorded";
-
-    @Override
-    public String eventType() {
-        return EVENT_TYPE;
-    }
 }

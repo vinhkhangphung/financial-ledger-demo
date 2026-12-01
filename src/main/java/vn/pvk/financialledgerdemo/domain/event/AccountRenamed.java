@@ -11,11 +11,4 @@ public record AccountRenamed(
         LocalDateTime occurredAt,
         String newName,
         LocalDateTime changedAt, Long version) implements Event {
-
-    public static final String EVENT_TYPE = "AccountRenamed";
-
-    @Override
-    public String eventType() {
-        return EVENT_TYPE;
-    }
 }
