@@ -2,7 +2,7 @@ package vn.pvk.financialledgerdemo.infrastructure.projection;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import vn.pvk.financialledgerdemo.testsupport.PostgresIntegrationTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import vn.pvk.financialledgerdemo.application.dto.AccountSummary;
@@ -17,7 +17,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
+@PostgresIntegrationTest
 @Transactional
 class AccountSummaryProjectionIntegrationTest {
     @Autowired EventStore eventStore;

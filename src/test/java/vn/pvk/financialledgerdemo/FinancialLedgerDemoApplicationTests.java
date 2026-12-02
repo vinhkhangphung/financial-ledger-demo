@@ -1,9 +1,9 @@
 package vn.pvk.financialledgerdemo;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
+import vn.pvk.financialledgerdemo.testsupport.PostgresIntegrationTest;
 
-@SpringBootTest
+@PostgresIntegrationTest
 class FinancialLedgerDemoApplicationTests {
 
     @Test

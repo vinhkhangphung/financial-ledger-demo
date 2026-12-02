@@ -1,0 +1,32 @@
+name: Ledger integrity and performance
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ledger-performance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run integrity and hard performance gates
+        run: ./gradlew test performanceTest -PperfGate=true --no-daemon
+      - name: Upload test and timing reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-test-and-performance-reports
+          path: |
+            build/reports/tests
+            build/test-results
+            build/reports/performance
+          if-no-files-found: warn

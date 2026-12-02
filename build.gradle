@@ -41,9 +41,49 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-thymeleaf-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-validation-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testCompileOnly 'org.projectlombok:lombok'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testAnnotationProcessor 'org.projectlombok:lombok'
+}
+
+sourceSets {
+    performanceTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += output + compileClasspath
+    }
+}
+
+configurations {
+    performanceTestImplementation.extendsFrom testImplementation
+    performanceTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+tasks.register('performanceTest', Test) {
+    description = 'Runs the isolated PostgreSQL integrity and performance suite.'
+    group = 'verification'
+    testClassesDirs = sourceSets.performanceTest.output.classesDirs
+    classpath = sourceSets.performanceTest.runtimeClasspath
+    useJUnitPlatform()
+    testLogging {
+        showStandardStreams = true
+        events 'passed', 'failed', 'skipped'
+    }
+    systemProperty 'perf.gate', project.findProperty('perfGate') ?: 'false'
+    systemProperty 'perf.jfr', project.findProperty('perfJfr') ?: 'false'
+    systemProperty 'project.root', rootDir.absolutePath
+    systemProperty 'spring.profiles.active', 'aspectj'
+    outputs.upToDateWhen { false }
+    doFirst {
+        def weaverJar = configurations.performanceTestRuntimeClasspath.find { it.name.contains('aspectjweaver') }
+        def instrumentJar = configurations.performanceTestRuntimeClasspath.find { it.name.contains('spring-instrument') }
+        jvmArgs += [
+            "-javaagent:${weaverJar.absolutePath}",
+            "-javaagent:${instrumentJar.absolutePath}"
+        ]
+    }
 }
 
 tasks.named('test') {
