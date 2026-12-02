@@ -5,6 +5,7 @@ import vn.pvk.financialledgerdemo.domain.aggregate.TransactionRecord;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 public record AccountSummary(String id, String name, String type, String currency,
                              BigDecimal balance, int transactionCount,
@@ -14,6 +15,7 @@ public record AccountSummary(String id, String name, String type, String currenc
         String lastActivity = aggregate.getTransactions().values().stream()
                 .map(TransactionRecord::occurredAt)
                 .max(LocalDateTime::compareTo)
+                .map(timestamp -> timestamp.truncatedTo(ChronoUnit.MICROS))
                 .map(LocalDateTime::toString)
                 .orElse(null);
         return new AccountSummary(

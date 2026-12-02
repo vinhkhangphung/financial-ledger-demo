@@ -8,6 +8,7 @@ import vn.pvk.financialledgerdemo.domain.event.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 @Component
 @RequiredArgsConstructor
@@ -93,6 +94,7 @@ public class ProjectionUpdaterImpl implements ProjectionUpdater {
         if (second == null) {
             throw new IllegalStateException("Transaction event timestamp is missing");
         }
+        second = second.truncatedTo(ChronoUnit.MICROS);
         return first == null || second.isAfter(first) ? second : first;
     }
 }

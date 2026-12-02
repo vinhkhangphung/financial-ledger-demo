@@ -12,6 +12,7 @@ import vn.pvk.financialledgerdemo.infrastructure.repository.eventstore.EventStor
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,7 +35,8 @@ class AccountSummaryProjectionIntegrationTest {
         long version = 0;
         version = append(id, version, working.createAccount(id, "Checking", "BANK", "VND"));
         version = append(id, version, working.recordIncome("income", new BigDecimal("100.25"),
-                "Salary", "SALARY", LocalDateTime.parse("2025-01-10T10:00")));
+                "Salary", "SALARY", LocalDateTime.parse("2025-01-10T10:00:00.123456789")));
+        assertEquals("2025-01-10T10:00:00.123456", find(id).lastActivityAt());
         version = append(id, version, working.recordExpense("expense", new BigDecimal("30.10"),
                 "Lunch", "FOOD", LocalDateTime.parse("2025-01-09T12:00")));
         version = append(id, version, working.renameAccount("Main"));
@@ -43,7 +45,8 @@ class AccountSummaryProjectionIntegrationTest {
         version = append(id, version, correction);
         assertEquals(new BigDecimal("70.15"), find(id).balance());
         assertEquals(3, find(id).transactionCount());
-        assertEquals(correction.correctedAt().toString(), find(id).lastActivityAt());
+        assertEquals(correction.correctedAt().truncatedTo(ChronoUnit.MICROS).toString(),
+                find(id).lastActivityAt());
         version = append(id, version, working.recordTransfer("transfer", otherId,
                 new BigDecimal("10.00"), "Transfer", LocalDateTime.parse("2025-01-08T09:00")));
         version = append(id, version, working.archiveAccount());
