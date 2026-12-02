@@ -16,6 +16,7 @@ import vn.pvk.financialledgerdemo.application.dto.TransactionItem;
 import vn.pvk.financialledgerdemo.domain.aggregate.AccountAggregate;
 import vn.pvk.financialledgerdemo.domain.aggregate.TransactionRecord;
 import vn.pvk.financialledgerdemo.domain.event.AccountCreated;
+import vn.pvk.financialledgerdemo.domain.event.AccountRenamed;
 import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.event.ExpenseRecorded;
 import vn.pvk.financialledgerdemo.domain.event.IncomeRecorded;
@@ -25,6 +26,7 @@ import vn.pvk.financialledgerdemo.domain.valueobject.AccountType;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
 import vn.pvk.financialledgerdemo.infrastructure.eventstore.OptimisticConcurrencyException;
 import vn.pvk.financialledgerdemo.infrastructure.projection.ProjectionUpdater;
+import vn.pvk.financialledgerdemo.infrastructure.projection.AccountSummaryRepository;
 import vn.pvk.financialledgerdemo.infrastructure.repository.eventstore.EventStore;
 
 import java.math.BigDecimal;
@@ -48,6 +50,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AccountServiceImpl")
@@ -62,6 +65,20 @@ class AccountServiceImplTest {
 
     @Mock
     ProjectionUpdater projectionUpdater;
+
+    @Mock
+    AccountSummaryRepository summaryRepository;
+
+    @BeforeEach
+    void assignedPositions() {
+        lenient().when(eventStore.append(any(String.class), anyLong(), anyList())).thenAnswer(invocation -> {
+            long expected = invocation.getArgument(1);
+            List<Event> events = invocation.getArgument(2);
+            return IntStream.range(0, events.size())
+                    .mapToObj(index -> new RecordedEvent(events.get(index), expected + index + 1))
+                    .toList();
+        });
+    }
 
     @InjectMocks
     AccountServiceImpl accountService;
@@ -84,7 +101,7 @@ class AccountServiceImplTest {
             assertEquals(CURRENCY, aggregate.getCurrency());
             assertEquals(BigDecimal.ZERO, aggregate.getBalance());
             assertFalse(aggregate.isArchived());
-            assertEquals(1L, aggregate.getVersion());
+            assertEquals(1L, aggregate.getCommittedVersion());
         }
 
         @Test
@@ -94,7 +111,7 @@ class AccountServiceImplTest {
 
             AccountAggregate aggregate = accountService.getAccount(AGGREGATE_ID_1);
 
-            assertEquals(0L, aggregate.getVersion());
+            assertEquals(0L, aggregate.getCommittedVersion());
         }
     }
 
@@ -120,7 +137,7 @@ class AccountServiceImplTest {
             assertEquals("BANK", event.accountType());
             assertEquals(CURRENCY, event.currency());
 
-            verify(projectionUpdater).onEvent(event);
+            verify(projectionUpdater).onEvent(new RecordedEvent(event, 1));
         }
 
         @Test
@@ -145,7 +162,7 @@ class AccountServiceImplTest {
 
             accountService.handle(command);
 
-            verify(projectionUpdater, times(1)).onEvent(any(Event.class));
+            verify(projectionUpdater, times(1)).onEvent(any(RecordedEvent.class));
         }
 
         @Test
@@ -199,7 +216,7 @@ class AccountServiceImplTest {
             assertEquals("Salary", incomeEvent.description());
             assertEquals("SALARY", incomeEvent.category());
 
-            verify(projectionUpdater).onEvent(incomeEvent);
+            verify(projectionUpdater).onEvent(new RecordedEvent(incomeEvent, 2));
         }
 
         @Test
@@ -224,7 +241,7 @@ class AccountServiceImplTest {
             assertEquals("Food", expenseEvent.description());
             assertEquals("FOOD", expenseEvent.category());
 
-            verify(projectionUpdater).onEvent(expenseEvent);
+            verify(projectionUpdater).onEvent(new RecordedEvent(expenseEvent, 3));
         }
 
         @Test
@@ -240,7 +257,7 @@ class AccountServiceImplTest {
         }
 
         @Test
-        @DisplayName("passes expectedVersion based on aggregate version after rehydration")
+        @DisplayName("passes the last replayed position as expectedVersion")
         void passesCorrectExpectedVersion() {
             AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
             when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(created));
@@ -269,7 +286,11 @@ class AccountServiceImplTest {
         @Test
         @DisplayName("propagates OptimisticConcurrencyException from event store")
         void propagatesOptimisticConcurrencyException() {
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(createdEvent));
+            LocalDateTime changedAt = LocalDateTime.now();
+            AccountRenamed winningEvent = new AccountRenamed(UUID.randomUUID(), AGGREGATE_ID_1,
+                    "ACCOUNT", changedAt, "Winner", changedAt);
+            when(eventStore.loadStream(AGGREGATE_ID_1))
+                    .thenReturn(recorded(createdEvent), recorded(createdEvent, winningEvent));
             doThrow(new OptimisticConcurrencyException("Version mismatch"))
                     .when(eventStore).append(eq(AGGREGATE_ID_1), eq(1L), anyList());
 
@@ -277,6 +298,11 @@ class AccountServiceImplTest {
                     AGGREGATE_ID_1, new BigDecimal("100.00"), "Bonus", "SALARY", LocalDateTime.now());
 
             assertThrows(OptimisticConcurrencyException.class, () -> accountService.handle(command));
+            AccountAggregate reloaded = accountService.getAccount(AGGREGATE_ID_1);
+            assertEquals("Winner", reloaded.getName());
+            assertEquals(2L, reloaded.getCommittedVersion());
+            assertEquals(BigDecimal.ZERO, reloaded.getBalance());
+            verify(projectionUpdater, never()).onEvent(any());
         }
 
         @Test
@@ -296,46 +322,18 @@ class AccountServiceImplTest {
     }
 
     @Nested
-    @DisplayName("getAllAccounts")
-    class GetAllAccounts {
+    @DisplayName("listAccountSummaries")
+    class ListAccountSummaries {
 
         @Test
-        @DisplayName("returns empty list when no events exist")
-        void returnsEmptyListWhenNoEvents() {
-            when(eventStore.loadAll()).thenReturn(recorded());
+        @DisplayName("reads summaries directly from the projection")
+        void readsProjection() {
+            AccountSummary summary = new AccountSummary(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY,
+                    BigDecimal.ZERO, 0, null, false);
+            when(summaryRepository.findAll()).thenReturn(List.of(summary));
 
-            List<AccountAggregate> accounts = accountService.getAllAccounts();
-
-            assertTrue(accounts.isEmpty());
-        }
-
-        @Test
-        @DisplayName("returns all rehydrated aggregates for distinct aggregate IDs")
-        void returnsAllDistinctAggregates() {
-            AccountCreated event1 = accountCreated(AGGREGATE_ID_1, "Account1", "BANK", CURRENCY);
-            AccountCreated event2 = accountCreated(AGGREGATE_ID_2, "Account2", "CASH", "USD");
-            when(eventStore.loadAll()).thenReturn(recorded(event1, event2));
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(event1));
-            when(eventStore.loadStream(AGGREGATE_ID_2)).thenReturn(recorded(event2));
-
-            List<AccountAggregate> accounts = accountService.getAllAccounts();
-
-            assertEquals(2, accounts.size());
-            assertEquals("Account1", accounts.get(0).getName());
-            assertEquals("Account2", accounts.get(1).getName());
-        }
-
-        @Test
-        @DisplayName("deduplicates aggregate IDs from multiple events in same stream")
-        void deduplicatesAggregateIds() {
-            AccountCreated created = accountCreated(AGGREGATE_ID_1, "Checking", "BANK", CURRENCY);
-            IncomeRecorded income = incomeRecorded(AGGREGATE_ID_1, "tx-001", "100.00", "Bonus", "SALARY", LocalDateTime.now());
-            when(eventStore.loadAll()).thenReturn(recorded(created, income));
-            when(eventStore.loadStream(AGGREGATE_ID_1)).thenReturn(recorded(created, income));
-
-            List<AccountAggregate> accounts = accountService.getAllAccounts();
-
-            assertEquals(1, accounts.size());
+            assertEquals(List.of(summary), accountService.listAccountSummaries());
+            verify(eventStore, never()).loadAll();
         }
     }
 

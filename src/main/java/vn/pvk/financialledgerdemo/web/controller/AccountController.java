@@ -36,11 +36,7 @@ public class AccountController {
 
     @GetMapping
     public String list(Model model) {
-        List<AccountAggregate> aggregates = accountService.getAllAccounts();
-        List<AccountSummary> accounts = aggregates.stream()
-                .map(AccountSummary::from)
-                .toList();
-        model.addAttribute("accounts", accounts);
+        model.addAttribute("accounts", accountService.listAccountSummaries());
         return "accounts/list";
     }
 

@@ -11,9 +11,11 @@ import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 import vn.pvk.financialledgerdemo.infrastructure.eventstore.JsonEventSerializer;
 import vn.pvk.financialledgerdemo.infrastructure.eventstore.OptimisticConcurrencyException;
+import vn.pvk.financialledgerdemo.infrastructure.eventstore.ProjectionRebuildLock;
 import vn.pvk.financialledgerdemo.infrastructure.model.StoredEvent;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -25,6 +27,8 @@ public class EventStoreImpl implements EventStore {
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
     private final JsonEventSerializer serializer;
+
+    private final ProjectionRebuildLock rebuildLock;
 
     private static final RowMapper<StoredEvent> ROW_MAPPER = (rs, rowNum) -> new StoredEvent(
             rs.getObject("id", UUID.class),
@@ -57,6 +61,13 @@ public class EventStoreImpl implements EventStore {
             WHERE aggregate_id = CAST(:aggregateId AS uuid)
             """;
 
+    private static final String LIST_AGGREGATE_IDS_SQL = """
+            SELECT DISTINCT aggregate_id
+            FROM events
+            WHERE aggregate_type = :aggregateType
+            ORDER BY aggregate_id
+            """;
+
     private static final String INSERT_EVENT_SQL = """
             INSERT INTO events (id, aggregate_id, aggregate_type, event_type, event_version, stream_version,
                                payload, occurred_at, recorded_at)
@@ -86,13 +97,21 @@ public class EventStoreImpl implements EventStore {
     }
 
     @Override
+    public List<String> listAggregateIds(String aggregateType) {
+        MapSqlParameterSource params = new MapSqlParameterSource().addValue("aggregateType", aggregateType);
+        return jdbcTemplate.queryForList(LIST_AGGREGATE_IDS_SQL, params, UUID.class).stream()
+                .map(UUID::toString)
+                .toList();
+    }
+
+    @Override
     @Transactional
-    public void append(String aggregateId, long expectedVersion, List<Event> events) {
+    public List<RecordedEvent> append(String aggregateId, long expectedVersion, List<Event> events) {
         if (expectedVersion < 0) {
             throw new IllegalArgumentException("Expected stream version must not be negative");
         }
         if (events == null || events.isEmpty()) {
-            return;
+            return List.of();
         }
 
         for (Event event : events) {
@@ -101,6 +120,7 @@ public class EventStoreImpl implements EventStore {
             }
         }
 
+        rebuildLock.forAppend();
         long currentVersion = getStreamVersion(aggregateId);
 
         if (expectedVersion != currentVersion) {
@@ -109,6 +129,7 @@ public class EventStoreImpl implements EventStore {
         }
 
         long nextVersion = currentVersion;
+        List<RecordedEvent> recorded = new ArrayList<>(events.size());
         for (Event event : events) {
             nextVersion++;
             String payload = serializer.serialize(event);
@@ -126,6 +147,7 @@ public class EventStoreImpl implements EventStore {
 
             try {
                 jdbcTemplate.update(INSERT_EVENT_SQL, params);
+                recorded.add(new RecordedEvent(event, nextVersion));
             } catch (DuplicateKeyException e) {
                 if (e.getMessage() == null || !e.getMessage().contains("events_aggregate_id_stream_version_key")) {
                     throw e;
@@ -133,6 +155,7 @@ public class EventStoreImpl implements EventStore {
                 throw new OptimisticConcurrencyException("Stream version changed while appending to " + aggregateId, e);
             }
         }
+        return List.copyOf(recorded);
     }
 
     @Override

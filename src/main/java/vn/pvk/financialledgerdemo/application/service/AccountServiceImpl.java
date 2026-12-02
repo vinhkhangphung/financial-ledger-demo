@@ -3,23 +3,24 @@ package vn.pvk.financialledgerdemo.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import vn.pvk.financialledgerdemo.application.api.AccountService;
 import vn.pvk.financialledgerdemo.application.command.ArchiveAccountCommand;
 import vn.pvk.financialledgerdemo.application.command.CreateAccountCommand;
 import vn.pvk.financialledgerdemo.application.command.RecordBalanceChangeCommand;
 import vn.pvk.financialledgerdemo.application.command.RenameAccountCommand;
+import vn.pvk.financialledgerdemo.application.dto.AccountSummary;
 import vn.pvk.financialledgerdemo.domain.aggregate.AccountAggregate;
 import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 import vn.pvk.financialledgerdemo.domain.valueobject.AccountId;
 import vn.pvk.financialledgerdemo.domain.valueobject.TransactionId;
 import vn.pvk.financialledgerdemo.infrastructure.projection.ProjectionUpdater;
+import vn.pvk.financialledgerdemo.infrastructure.projection.AccountSummaryRepository;
 import vn.pvk.financialledgerdemo.infrastructure.repository.eventstore.EventStore;
 
 import java.math.BigDecimal;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
 @Slf4j
@@ -29,6 +30,7 @@ public class AccountServiceImpl implements AccountService {
     private final EventStore eventStore;
 
     private final ProjectionUpdater projectionUpdater;
+    private final AccountSummaryRepository summaryRepository;
 
     @Override
     public AccountAggregate getAccount(String accountId) {
@@ -39,18 +41,19 @@ public class AccountServiceImpl implements AccountService {
     }
 
     @Override
+    @Transactional
     public void handle(CreateAccountCommand command) {
         String accountId = AccountId.generate().value();
         AccountAggregate aggregate = AccountAggregate.forCreation();
         Event event = aggregate.createAccount(accountId, command.name(), command.type(), command.currency());
-        eventStore.append(accountId, 0, List.of(event));
-        projectionUpdater.onEvent(event);
+        appendAndProject(accountId, 0, event);
     }
 
     @Override
+    @Transactional
     public void handle(RecordBalanceChangeCommand command) {
         AccountAggregate aggregate = getAccount(command.accountId());
-        Long expectedVersion = aggregate.getVersion();
+        long expectedVersion = aggregate.getCommittedVersion();
 
         String txId = TransactionId.generate().value();
 
@@ -65,37 +68,35 @@ public class AccountServiceImpl implements AccountService {
             throw new IllegalArgumentException("Amount must not be zero");
         }
 
-        eventStore.append(command.accountId(), expectedVersion, List.of(event));
-        projectionUpdater.onEvent(event);
+        appendAndProject(command.accountId(), expectedVersion, event);
     }
 
     @Override
+    @Transactional
     public void handle(RenameAccountCommand command) {
         AccountAggregate aggregate = getAccount(command.accountId());
-        Long expectedVersion = aggregate.getVersion();
+        long expectedVersion = aggregate.getCommittedVersion();
         Event event = aggregate.renameAccount(command.newName());
-        eventStore.append(command.accountId(), expectedVersion, List.of(event));
-        projectionUpdater.onEvent(event);
+        appendAndProject(command.accountId(), expectedVersion, event);
     }
 
     @Override
+    @Transactional
     public void handle(ArchiveAccountCommand command) {
         AccountAggregate aggregate = getAccount(command.accountId());
-        Long expectedVersion = aggregate.getVersion();
+        long expectedVersion = aggregate.getCommittedVersion();
         Event event = aggregate.archiveAccount();
-        eventStore.append(command.accountId(), expectedVersion, List.of(event));
-        projectionUpdater.onEvent(event);
+        appendAndProject(command.accountId(), expectedVersion, event);
     }
 
     @Override
-    public List<AccountAggregate> getAllAccounts() {
-        List<RecordedEvent> allEvents = eventStore.loadAll();
-        var aggregateIds = allEvents.stream()
-                .map(entry -> entry.event().aggregateId())
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+    public List<AccountSummary> listAccountSummaries() {
+        return summaryRepository.findAll();
+    }
 
-        return aggregateIds.stream()
-                .map(this::getAccount)
-                .toList();
+    private void appendAndProject(String accountId, long expectedVersion, Event event) {
+        for (RecordedEvent recorded : eventStore.append(accountId, expectedVersion, List.of(event))) {
+            projectionUpdater.onEvent(recorded);
+        }
     }
 }

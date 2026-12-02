@@ -12,6 +12,7 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import vn.pvk.financialledgerdemo.application.api.AccountService;
 import vn.pvk.financialledgerdemo.application.command.RecordBalanceChangeCommand;
 import vn.pvk.financialledgerdemo.domain.aggregate.AccountAggregate;
+import vn.pvk.financialledgerdemo.application.dto.AccountSummary;
 import vn.pvk.financialledgerdemo.web.form.TransactionForm;
 
 import java.math.BigDecimal;
@@ -52,7 +53,7 @@ class TransactionControllerTest {
 
     @Test
     void preselectsAnActiveAccount() throws Exception {
-        when(accountService.getAllAccounts()).thenReturn(List.of(activeAccount()));
+        when(accountService.listAccountSummaries()).thenReturn(List.of(activeAccount()));
 
         Object form = mvc.perform(get("/transactions/new-income").param("accountId", ACCOUNT_ID))
                 .andExpect(status().isOk())
@@ -64,7 +65,7 @@ class TransactionControllerTest {
 
     @Test
     void incomeSubmissionPassesAPositiveAmountToTheService() throws Exception {
-        when(accountService.getAllAccounts()).thenReturn(List.of(activeAccount()));
+        when(accountService.listAccountSummaries()).thenReturn(List.of(activeAccount()));
 
         mvc.perform(validPost("/transactions/income"))
                 .andExpect(status().is3xxRedirection())
@@ -78,7 +79,7 @@ class TransactionControllerTest {
 
     @Test
     void expenseSubmissionPassesANegativeAmountToTheService() throws Exception {
-        when(accountService.getAllAccounts()).thenReturn(List.of(activeAccount()));
+        when(accountService.listAccountSummaries()).thenReturn(List.of(activeAccount()));
 
         mvc.perform(validPost("/transactions/expense"))
                 .andExpect(status().is3xxRedirection())
@@ -91,7 +92,7 @@ class TransactionControllerTest {
 
     @Test
     void invalidFieldsReturnTheFormWithoutWriting() throws Exception {
-        when(accountService.getAllAccounts()).thenReturn(List.of(activeAccount()));
+        when(accountService.listAccountSummaries()).thenReturn(List.of(activeAccount()));
 
         mvc.perform(post("/transactions/income")
                         .param("accountId", ACCOUNT_ID)
@@ -108,9 +109,8 @@ class TransactionControllerTest {
 
     @Test
     void archivedAccountCannotBeSelected() throws Exception {
-        AccountAggregate account = activeAccount();
-        account.archiveAccount();
-        when(accountService.getAllAccounts()).thenReturn(List.of(account));
+        when(accountService.listAccountSummaries()).thenReturn(List.of(new AccountSummary(
+                ACCOUNT_ID, "Checking", "BANK", "VND", BigDecimal.ZERO, 0, null, true)));
 
         mvc.perform(validPost("/transactions/income"))
                 .andExpect(status().isOk())
@@ -128,9 +128,9 @@ class TransactionControllerTest {
                 .param("occurredAt", "2026-12-02T10:30");
     }
 
-    private static AccountAggregate activeAccount() {
+    private static AccountSummary activeAccount() {
         AccountAggregate account = AccountAggregate.forCreation();
         account.createAccount(ACCOUNT_ID, "Checking", "BANK", "VND");
-        return account;
+        return AccountSummary.from(account);
     }
 }

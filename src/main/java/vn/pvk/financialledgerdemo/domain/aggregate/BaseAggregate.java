@@ -1,6 +1,5 @@
 package vn.pvk.financialledgerdemo.domain.aggregate;
 
-import lombok.Getter;
 import vn.pvk.financialledgerdemo.domain.aggregate.eventhandler.EventHandlerDispatcher;
 import vn.pvk.financialledgerdemo.domain.event.Event;
 import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
@@ -8,20 +7,24 @@ import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 import java.util.List;
 import java.util.Objects;
 
-@Getter
 public abstract sealed class BaseAggregate permits AccountAggregate {
-    Long version = 0L;
+    private long committedVersion = 0L;
+    private boolean fresh = true;
 
     protected BaseAggregate() {
         EventHandlerDispatcher.validate(getClass().asSubclass(BaseAggregate.class));
     }
 
+    public long getCommittedVersion() {
+        return committedVersion;
+    }
+
     public void rehydrate(List<RecordedEvent> events) {
+        if (!fresh) {
+            throw new IllegalStateException("Aggregate must be fresh before replay");
+        }
         if (events == null || events.isEmpty()) {
             return;
-        }
-        if (version != 0L) {
-            throw new IllegalStateException("Aggregate must be fresh before replay");
         }
         RecordedEvent first = Objects.requireNonNull(events.getFirst(), "recorded event");
         String aggregateId = first.event().aggregateId();
@@ -38,14 +41,15 @@ public abstract sealed class BaseAggregate permits AccountAggregate {
                 throw new IllegalStateException("Mixed aggregate IDs in replay stream");
             }
         }
+        fresh = false;
         for (RecordedEvent entry : events) {
             EventHandlerDispatcher.dispatch(this, entry.event());
-            this.version = entry.streamVersion();
+            this.committedVersion = entry.streamVersion();
         }
     }
 
     protected void apply(Event event) {
+        fresh = false;
         EventHandlerDispatcher.dispatch(this, event);
-        this.version++;
     }
 }

@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 import vn.pvk.financialledgerdemo.domain.event.AccountCreated;
+import vn.pvk.financialledgerdemo.infrastructure.projection.AccountSummaryRepository;
 import vn.pvk.financialledgerdemo.infrastructure.repository.eventstore.EventStore;
 
 import java.time.LocalDateTime;
@@ -33,6 +34,9 @@ class TransactionPageIntegrationTest {
     @Autowired
     EventStore eventStore;
 
+    @Autowired
+    AccountSummaryRepository summaryRepository;
+
     MockMvc mvc;
 
     @BeforeEach
@@ -42,9 +46,7 @@ class TransactionPageIntegrationTest {
 
     @Test
     void incomeAndExpenseFormsUpdateTheEventDerivedAccountPage() throws Exception {
-        String accountId = UUID.randomUUID().toString();
-        eventStore.append(accountId, 0, List.of(new AccountCreated(
-                UUID.randomUUID(), accountId, "ACCOUNT", LocalDateTime.now(), "Checking", "BANK", "VND")));
+        String accountId = createAccount();
 
         mvc.perform(get("/transactions/new-income").param("accountId", accountId))
                 .andExpect(status().isOk())
@@ -73,13 +75,30 @@ class TransactionPageIntegrationTest {
                 .andExpect(content().string(containsString("70.00 VND")))
                 .andExpect(content().string(containsString("Salary")))
                 .andExpect(content().string(containsString("Lunch")));
+
+        mvc.perform(get("/accounts"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("70.00 VND")));
+
+        mvc.perform(post("/accounts/" + accountId + "/archive"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(get("/accounts"))
+                .andExpect(content().string(containsString("Archived")));
+        createAccount();
+        mvc.perform(post("/transactions/income")
+                        .param("accountId", accountId)
+                        .param("amount", "10.00")
+                        .param("description", "Late income")
+                        .param("category", "SALARY")
+                        .param("occurredAt", "2026-12-02T13:00"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("field-error")));
+        assertEquals(4, eventStore.loadStream(accountId).size());
     }
 
     @Test
     void invalidSubmissionShowsFieldErrorsWithoutAppendingAnEvent() throws Exception {
-        String accountId = UUID.randomUUID().toString();
-        eventStore.append(accountId, 0, List.of(new AccountCreated(
-                UUID.randomUUID(), accountId, "ACCOUNT", LocalDateTime.now(), "Checking", "BANK", "VND")));
+        String accountId = createAccount();
 
         mvc.perform(post("/transactions/income")
                         .param("accountId", accountId)
@@ -91,5 +110,18 @@ class TransactionPageIntegrationTest {
                 .andExpect(content().string(containsString("field-error")));
 
         assertEquals(1, eventStore.loadStream(accountId).size());
+    }
+
+    private String createAccount() throws Exception {
+        String name = "Checking-" + UUID.randomUUID();
+        mvc.perform(post("/accounts")
+                        .param("name", name)
+                        .param("type", "BANK")
+                        .param("currency", "VND"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/accounts"));
+        return summaryRepository.findAll().stream()
+                .filter(summary -> name.equals(summary.name()))
+                .findFirst().orElseThrow().id();
     }
 }

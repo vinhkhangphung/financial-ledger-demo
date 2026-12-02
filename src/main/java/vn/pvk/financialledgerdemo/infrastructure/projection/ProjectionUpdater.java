@@ -1,10 +1,7 @@
 package vn.pvk.financialledgerdemo.infrastructure.projection;
 
-import vn.pvk.financialledgerdemo.domain.event.Event;
-
-import java.util.List;
+import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 
 public interface ProjectionUpdater {
-    void onEvent(Event event);
-    void rebuildFrom(List<Event> allEvents);
+    void onEvent(RecordedEvent recordedEvent);
 }

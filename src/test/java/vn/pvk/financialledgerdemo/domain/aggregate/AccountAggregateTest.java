@@ -59,7 +59,7 @@ class AccountAggregateTest {
             assertEquals(CURRENCY_VND, aggregate.getCurrency());
             assertEquals(BigDecimal.ZERO, aggregate.getBalance());
             assertFalse(aggregate.isArchived());
-            assertEquals(1L, aggregate.getVersion());
+            assertEquals(0L, aggregate.getCommittedVersion());
             assertTrue(aggregate.getTransactions().isEmpty());
         }
 
@@ -149,7 +149,7 @@ class AccountAggregateTest {
 
             assertEquals(new AccountId(AGGREGATE_ID), aggregate.getAccountId());
             assertEquals("Test", aggregate.getName());
-            assertEquals(1L, aggregate.getVersion());
+            assertEquals(1L, aggregate.getCommittedVersion());
         }
 
         @Test
@@ -278,7 +278,7 @@ class AccountAggregateTest {
         void rehydratingEmptyListIsSafe() {
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(recorded());
-            assertEquals(0L, aggregate.getVersion());
+            assertEquals(0L, aggregate.getCommittedVersion());
             assertNull(aggregate.getAccountId());
         }
 
@@ -293,7 +293,7 @@ class AccountAggregateTest {
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             aggregate.rehydrate(recorded(created, income, expense, renamed));
 
-            assertEquals(4L, aggregate.getVersion());
+            assertEquals(4L, aggregate.getCommittedVersion());
         }
 
         @Test
@@ -301,7 +301,7 @@ class AccountAggregateTest {
         void rehydratingNullIsSafe() {
             AccountAggregate aggregate = AccountAggregate.forRehydration();
             assertDoesNotThrow(() -> aggregate.rehydrate(null));
-            assertEquals(0L, aggregate.getVersion());
+            assertEquals(0L, aggregate.getCommittedVersion());
         }
 
         @Test
@@ -335,7 +335,7 @@ class AccountAggregateTest {
             assertThrows(IllegalStateException.class, () -> reordered.rehydrate(List.of(
                     new RecordedEvent(created, 2), new RecordedEvent(renamed, 1))));
             assertNull(missingVersion.getAccountId());
-            assertEquals(0L, missingVersion.getVersion());
+            assertEquals(0L, missingVersion.getCommittedVersion());
             assertNull(reordered.getAccountId());
         }
 
@@ -378,7 +378,7 @@ class AccountAggregateTest {
             assertEquals(correctedAt, first.getTransactions().get(new TransactionId(TX_2)).occurredAt());
             assertEquals(first.getTransactions(), second.getTransactions());
             assertEquals(first.getBalance(), second.getBalance());
-            assertEquals(3L, first.getVersion());
+            assertEquals(3L, first.getCommittedVersion());
         }
     }
 
@@ -718,29 +718,55 @@ class AccountAggregateTest {
     }
 
     @Nested
-    @DisplayName("version tracking")
+    @DisplayName("committed version tracking")
     class VersionTracking {
 
         @Test
-        @DisplayName("version starts at 1 after createAccount")
-        void versionAfterCreate() {
+        @DisplayName("new account retains committed version 0 while its working state changes")
+        void committedVersionAfterCreate() {
             AccountAggregate aggregate = AccountAggregate.forCreation();
             aggregate.createAccount(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND);
-            assertEquals(1L, aggregate.getVersion());
+            assertEquals(0L, aggregate.getCommittedVersion());
+            assertEquals("Test", aggregate.getName());
         }
 
         @Test
-        @DisplayName("version increments with each command after creation")
-        void versionIncrementsWithCommands() {
-            AccountAggregate aggregate = AccountAggregate.forCreation();
-            aggregate.createAccount(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND);
-            assertEquals(1L, aggregate.getVersion());
+        @DisplayName("commands leave the last replayed stream position unchanged")
+        void commandsDoNotAdvanceCommittedVersion() {
+            AccountAggregate aggregate = AccountAggregate.forRehydration();
+            aggregate.rehydrate(recorded(accountCreated(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND)));
+            assertEquals(1L, aggregate.getCommittedVersion());
 
             aggregate.recordIncome(TX_1, new BigDecimal("500"), "Salary", "SALARY", LocalDateTime.now());
-            assertEquals(2L, aggregate.getVersion());
+            assertEquals(1L, aggregate.getCommittedVersion());
+            assertEquals(0, aggregate.getBalance().compareTo(new BigDecimal("500")));
 
             aggregate.renameAccount("Renamed");
-            assertEquals(3L, aggregate.getVersion());
+            assertEquals(1L, aggregate.getCommittedVersion());
+            assertEquals("Renamed", aggregate.getName());
+        }
+
+        @Test
+        @DisplayName("an aggregate changed by a command cannot be replayed")
+        void replayRejectsAggregateWithTentativeState() {
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND);
+            AccountAggregate aggregate = AccountAggregate.forCreation();
+            aggregate.createAccount(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND);
+
+            assertEquals(0L, aggregate.getCommittedVersion());
+            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(recorded(created)));
+            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(List.of()));
+        }
+
+        @Test
+        @DisplayName("an aggregate already replayed cannot be replayed again")
+        void replayRejectsReplayedAggregate() {
+            AccountCreated created = accountCreated(AGGREGATE_ID, "Test", "BANK", CURRENCY_VND);
+            AccountAggregate aggregate = AccountAggregate.forRehydration();
+            aggregate.rehydrate(recorded(created));
+
+            assertThrows(IllegalStateException.class, () -> aggregate.rehydrate(recorded(created)));
+            assertEquals(1L, aggregate.getCommittedVersion());
         }
     }
 

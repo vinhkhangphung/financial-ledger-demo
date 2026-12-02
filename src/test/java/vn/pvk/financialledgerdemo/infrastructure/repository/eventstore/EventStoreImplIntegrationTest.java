@@ -10,6 +10,7 @@ import vn.pvk.financialledgerdemo.domain.event.AccountRenamed;
 import vn.pvk.financialledgerdemo.domain.event.RecordedEvent;
 import vn.pvk.financialledgerdemo.infrastructure.eventstore.JsonEventSerializer;
 import vn.pvk.financialledgerdemo.infrastructure.eventstore.OptimisticConcurrencyException;
+import vn.pvk.financialledgerdemo.infrastructure.eventstore.ProjectionRebuildLock;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -31,17 +32,23 @@ class EventStoreImplIntegrationTest {
     @Autowired
     JsonEventSerializer serializer;
 
+    @Autowired
+    ProjectionRebuildLock rebuildLock;
+
     @Test
     void storesAndLoadsCanonicalStreamVersions() {
         String aggregateId = UUID.randomUUID().toString();
         AccountCreated created = created(aggregateId);
         AccountRenamed renamed = renamed(aggregateId);
 
-        eventStore.append(aggregateId, 0, List.of(created, renamed));
+        assertEquals(List.of(new RecordedEvent(created, 1), new RecordedEvent(renamed, 2)),
+                eventStore.append(aggregateId, 0, List.of(created, renamed)));
 
         assertEquals(List.of(new RecordedEvent(created, 1), new RecordedEvent(renamed, 2)),
                 eventStore.loadStream(aggregateId));
         assertEquals(2L, eventStore.getStreamVersion(aggregateId));
+        assertEquals(List.of(aggregateId), eventStore.listAggregateIds("ACCOUNT").stream()
+                .filter(aggregateId::equals).toList());
         assertEquals(List.of(1L, 2L), eventStore.loadAll().stream()
                 .filter(entry -> aggregateId.equals(entry.event().aggregateId()))
                 .map(RecordedEvent::streamVersion)
@@ -51,17 +58,22 @@ class EventStoreImplIntegrationTest {
     @Test
     void rejectsAnOutdatedExpectedVersion() {
         String aggregateId = UUID.randomUUID().toString();
-        eventStore.append(aggregateId, 0, List.of(created(aggregateId)));
+        AccountCreated created = created(aggregateId);
+        AccountRenamed winner = renamed(aggregateId);
+        eventStore.append(aggregateId, 0, List.of(created));
+        eventStore.append(aggregateId, 1, List.of(winner));
 
         assertThrows(OptimisticConcurrencyException.class,
-                () -> eventStore.append(aggregateId, 0, List.of(renamed(aggregateId))));
+                () -> eventStore.append(aggregateId, 1, List.of(renamed(aggregateId))));
+        assertEquals(List.of(new RecordedEvent(created, 1), new RecordedEvent(winner, 2)),
+                eventStore.loadStream(aggregateId));
     }
 
     @Test
     void translatesAStreamPositionCollisionAfterAStaleRead() {
         String aggregateId = UUID.randomUUID().toString();
         eventStore.append(aggregateId, 0, List.of(created(aggregateId)));
-        EventStoreImpl staleWriter = new EventStoreImpl(jdbcTemplate, serializer) {
+        EventStoreImpl staleWriter = new EventStoreImpl(jdbcTemplate, serializer, rebuildLock) {
             @Override
             public long getStreamVersion(String ignoredAggregateId) {
                 return 0;

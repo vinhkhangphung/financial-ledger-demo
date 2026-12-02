@@ -99,9 +99,8 @@ public class TransactionController {
     }
 
     private List<AccountSummary> activeAccounts() {
-        return accountService.getAllAccounts().stream()
-                .filter(account -> !account.isArchived())
-                .map(AccountSummary::from)
+        return accountService.listAccountSummaries().stream()
+                .filter(account -> !account.archived())
                 .toList();
     }
 }

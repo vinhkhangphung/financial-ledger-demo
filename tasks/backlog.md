@@ -1,6 +1,6 @@
 # Backlog
 
-Future work, reviewed 2026-12-01 against the current implementation. Complete the [remaining Sprint 1 work](sprint-01-foundation.md#remaining-sprint-1-acceptance-work) before treating the later sprint themes as ready for delivery.
+Future work, reviewed 2026-12-02 against the completed [Sprint 1 foundation](sprint-01-foundation.md). The account-summary projection and atomic command delivery are now implemented.
 
 ---
 
@@ -21,18 +21,18 @@ Future work, reviewed 2026-12-01 against the current implementation. Complete th
 - **Replay/admin page.** Add projection counts, last rebuild time, reconciliation status, and a controlled rebuild action. Rebuild from persisted events without mutating the event store.
 - **Cross-account replay cursor.** `loadAll()` currently sorts by event occurrence time, which is not append order. Add a durable global position and checkpoint strategy before using it for incremental cross-account projections or restartable rebuilds.
 - **Consistency check.** Compare balances rebuilt from each account's event stream with the account summary projection and report mismatches.
-- **Validation and UI polish.** Extend the existing `GlobalControllerAdvice` and concurrency message with inline errors for new forms. Fix placeholder navigation, responsive layout, currency formatting, and confirmations for archive or reversal actions.
+- **Validation and UI polish.** Extend the existing `GlobalControllerAdvice` and concurrency message with inline errors for new forms. Improve responsive layout, currency formatting, and confirmations for archive or reversal actions.
 
 ---
 
 ## Sprint 4 — Testing and Hardening
 
-- **Projection tests.** Test incremental updates, replay rebuilds, duplicate delivery, and reconciliation against known event streams once projections exist.
+- **Additional projection tests.** Extend the existing account-summary coverage when monthly, category, and timeline projections are added; include replay parity and duplicate delivery for each read model.
 - **PostgreSQL persistence tests.** The current suite covers event round trips, outdated expected versions, and a stream-position collision. Add a real concurrent-writer test and a restart/reload persistence test; the old H2 crash test no longer matches the stack.
 - **End-to-end browser tests.** Cover create account, income, expense, dashboard, projection rebuild, and consistency once those routes exist.
 - **Event schema evolution.** The `event_version` column already exists but every write sets it to `1`. Define version-specific readers or upcasters and test historical payloads before changing event shapes. Do not add a second stream-version field to event payloads.
-- **Durable projection delivery.** The service calls the projection updater after event append; a failure can leave read models behind. Add retryable processing with a global checkpoint or an outbox, and make consumers idempotent.
-- **Committed versus pending aggregate version.** `apply()` advances the in-memory version before append succeeds. Keep the expected persisted version separate if commands start producing batches or aggregates are reused after a failed append.
+- **Delivery beyond the command transaction.** The account-summary projection now commits atomically with each command event. If future projections run asynchronously or in another service, add an outbox or durable global cursor, retry processing, and idempotent consumers.
+- **Aggregate reuse and batched commands.** The current one-event service discards each aggregate, and `committedVersion` tracks only replayed events. If commands later emit batches or reuse aggregate instances, track pending events separately and acknowledge commitment only after the enclosing transaction succeeds.
 
 Domain replay and command tests already exist; expand them for new behavior rather than repeating the current coverage.
 
